@@ -1,0 +1,30 @@
+{
+  "clip_id": "clip_007",
+  "gcs_proxy_uri": "gs://broll-golden/clips/clip_007_proxy.mp4",
+  "gcs_wav_uri": "gs://broll-golden/clips/clip_007.wav",
+  "duration_seconds": 31.5,
+  "language": "hi",
+  "footage_type": "archival",
+  "ground_truth": {
+    "chunk_type": "BROLL",
+    "tier": "ARCHIVAL",
+    "tc_in": 0.0,
+    "tc_out": 31.5,
+    "scene_description": "Archival 16mm footage of Old Delhi street life, black and white transfer showing rickshaws and traditional bazaar circa 1970s",
+    "has_speech": false,
+    "transcript": null,
+    "face_count": 0,
+    "motion_level": "medium",
+    "technical_quality": "noisy",
+    "audio_event_tags": ["film_grain_hiss", "ambient"],
+    "shot_type": "WIDE",
+    "camera_movement": "STATIC",
+    "b_roll_suitable": true,
+    "cut_worthy": false,
+    "candidate_in_ts": 2.0,
+    "candidate_out_ts": 29.5
+  },
+  "annotator": "sagar1teotia@gmail.com",
+  "annotated_at": "2026-07-22T00:00:00Z",
+  "annotation_version": "1.0.0"
+}

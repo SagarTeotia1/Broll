@@ -1,0 +1,30 @@
+{
+  "clip_id": "clip_004",
+  "gcs_proxy_uri": "gs://broll-golden/clips/clip_004_proxy.mp4",
+  "gcs_wav_uri": "gs://broll-golden/clips/clip_004.wav",
+  "duration_seconds": 15.2,
+  "language": "hi",
+  "footage_type": "wedding",
+  "ground_truth": {
+    "chunk_type": "BROLL",
+    "tier": "PREMIUM",
+    "tc_in": 0.0,
+    "tc_out": 15.2,
+    "scene_description": "Wide shot of wedding ceremony mandap, priest conducting rituals with family seated around sacred fire",
+    "has_speech": false,
+    "transcript": null,
+    "face_count": 0,
+    "motion_level": "low",
+    "technical_quality": "sharp",
+    "audio_event_tags": ["music", "ambient"],
+    "shot_type": "WIDE",
+    "camera_movement": "STATIC",
+    "b_roll_suitable": true,
+    "cut_worthy": true,
+    "candidate_in_ts": 0.5,
+    "candidate_out_ts": 14.7
+  },
+  "annotator": "sagar1teotia@gmail.com",
+  "annotated_at": "2026-07-22T00:00:00Z",
+  "annotation_version": "1.0.0"
+}

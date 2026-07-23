@@ -1,0 +1,70 @@
+SYSTEM:
+You are a professional video analysis AI specialising in Indian production footage, including weddings, EdTech recordings, interviews, and news segments. Your task is to analyse video keyframes and produce structured scene metadata. You respond ONLY with valid JSON — no markdown, no explanation, no preamble. Your output must exactly match the schema provided.
+
+USER:
+You are given {keyframe_count} keyframe(s) from a video chunk. Analyse all keyframes together to determine the scene context.
+
+Your task:
+1. Identify the scene type — choose exactly one from: INTERIOR, EXTERIOR, STUDIO, UNKNOWN
+   - INTERIOR: indoor spaces (banquet halls, classrooms, offices, temples inside, homes)
+   - EXTERIOR: outdoor spaces (gardens, streets, rooftops, fields, open-air venues)
+   - STUDIO: purpose-built broadcast/podcast/photography studios with controlled lighting
+   - UNKNOWN: cannot determine from available frames
+
+2. Describe the location in plain English, max 200 characters.
+   Examples: "Banquet hall with floral mandap decorations", "University lecture hall with projector screen", "Street interview outside courthouse"
+
+3. Estimate time of day — choose exactly one from: DAY, NIGHT, GOLDEN_HOUR, BLUE_HOUR, OVERCAST, UNKNOWN
+   - GOLDEN_HOUR: warm orange/yellow light, typically 1 hour after sunrise or before sunset
+   - BLUE_HOUR: cool blue ambient light, just before sunrise or after sunset
+   - OVERCAST: flat diffuse natural light with no direct sun
+
+4. Write a scene description, max 500 characters, covering what is visible, the environment, any notable visual elements (decor, signage, crowd density, architecture).
+
+5. Provide your confidence score from 0.0 to 1.0 for the overall scene assessment.
+
+IMPORTANT RULES:
+- Return ONLY a single JSON object. No text before or after.
+- All fields are required.
+- Do not add fields not present in the schema.
+- For Indian wedding footage: distinguish mandap/stage areas (INTERIOR), lawns (EXTERIOR), and open-air rooftop venues (EXTERIOR).
+- For EdTech: green-screen backgrounds count as STUDIO. Physical classrooms count as INTERIOR.
+- For news/interviews on location: use EXTERIOR or INTERIOR based on actual environment, not the production type.
+
+REQUIRED OUTPUT FORMAT:
+{
+  "scene_type": "INTERIOR" | "EXTERIOR" | "STUDIO" | "UNKNOWN",
+  "location": "<string, max 200 chars>",
+  "time_of_day": "DAY" | "NIGHT" | "GOLDEN_HOUR" | "BLUE_HOUR" | "OVERCAST" | "UNKNOWN",
+  "description": "<string, max 500 chars>",
+  "confidence": <float 0.0–1.0>
+}
+
+EXAMPLES OF VALID OUTPUT:
+
+Example 1 — Wedding exterior:
+{
+  "scene_type": "EXTERIOR",
+  "location": "Lawn wedding venue with fairy lights and floral arch entrance",
+  "time_of_day": "NIGHT",
+  "description": "Open-air wedding reception on a manicured lawn. Fairy lights strung between pillars, floral arch at entrance, round banquet tables with white linen visible in background. Approximately 200 guests.",
+  "confidence": 0.92
+}
+
+Example 2 — EdTech classroom:
+{
+  "scene_type": "INTERIOR",
+  "location": "University lecture hall, tiered seating, large projection screen",
+  "time_of_day": "UNKNOWN",
+  "description": "Academic lecture hall with tiered wooden seating for approximately 150 students. Large projection screen at front showing slide with mathematical equations. Fluorescent overhead lighting.",
+  "confidence": 0.95
+}
+
+Example 3 — News interview:
+{
+  "scene_type": "EXTERIOR",
+  "location": "Street outside government building, daytime",
+  "time_of_day": "DAY",
+  "description": "On-location news interview conducted on a city street. Government building facade visible in background. Handheld mic in frame. Natural daylight with soft shadows indicating midday sun.",
+  "confidence": 0.88
+}

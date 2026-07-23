@@ -1,0 +1,30 @@
+{
+  "clip_id": "clip_005",
+  "gcs_proxy_uri": "gs://broll-golden/clips/clip_005_proxy.mp4",
+  "gcs_wav_uri": "gs://broll-golden/clips/clip_005.wav",
+  "duration_seconds": 22.0,
+  "language": "en",
+  "footage_type": "edtech",
+  "ground_truth": {
+    "chunk_type": "BROLL",
+    "tier": "PREMIUM",
+    "tc_in": 0.0,
+    "tc_out": 22.0,
+    "scene_description": "Wide establishing shot of EdTech campus courtyard, students walking between modern glass buildings with laptops",
+    "has_speech": false,
+    "transcript": null,
+    "face_count": 0,
+    "motion_level": "medium",
+    "technical_quality": "sharp",
+    "audio_event_tags": ["ambient", "footsteps"],
+    "shot_type": "WIDE",
+    "camera_movement": "SLOW_PAN",
+    "b_roll_suitable": true,
+    "cut_worthy": true,
+    "candidate_in_ts": 1.0,
+    "candidate_out_ts": 21.0
+  },
+  "annotator": "sagar1teotia@gmail.com",
+  "annotated_at": "2026-07-22T00:00:00Z",
+  "annotation_version": "1.0.0"
+}

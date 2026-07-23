@@ -1,0 +1,148 @@
+# Canonical model registry.
+# CI fails (scripts/licence_check.py --ci) if any model has approved: false.
+# DENY licences: cc-by-nc-4.0, non-commercial, research-only, cc-by-nc-sa-4.0
+schema_version: "1.0.0"
+licence_contact_email: "${LICENCE_CONTACT_EMAIL}"
+
+vlm:
+  primary:
+    model_id: "Qwen/Qwen3-VL-30B-A3B-Instruct-FP8"
+    provider: "vllm"
+    endpoint: "${VLLM_ENDPOINT}"
+    gpu_type: "H100_80GB"
+    quantization: "fp8"
+    max_model_len: 32768
+    licence: "apache-2.0"
+    licence_url: "https://huggingface.co/Qwen/Qwen3-VL-30B-A3B-Instruct-FP8/blob/main/LICENSE"
+    approved: true
+    approved_by: "staff-eng"
+    approved_date: "2026-07-22"
+    redistributable: true
+    attribution_required: false
+  sweep_candidate:
+    model_id: "Qwen/Qwen3.6-35B-A3B"
+    provider: "vllm"
+    endpoint: "${VLLM_ENDPOINT}"
+    gpu_type: "H100_80GB"
+    quantization: "fp8"
+    licence: "apache-2.0"
+    approved: true
+    approved_by: "staff-eng"
+    approved_date: "2026-07-22"
+    redistributable: true
+    attribution_required: false
+    notes: "Phase 4 sweep arm. Verify video temporal machinery + EVS plumbing before promoting."
+
+asr:
+  candidates:
+    - model_id: "Qwen/Qwen3-ASR-1.7B"
+      licence: "apache-2.0"
+      approved: true
+      approved_by: "staff-eng"
+      approved_date: "2026-07-22"
+      redistributable: true
+      attribution_required: false
+    - model_id: "Srota/Qwen3-ASR-0.6B-Hinglish"
+      licence: "check-model-card"
+      approved: false
+      approved_by: ""
+      approved_date: ""
+      eval_only: true
+      notes: "Community fine-tune. Verify licence before Phase 5b bake-off."
+    - model_id: "openai/whisper-large-v3"
+      licence: "mit"
+      approved: true
+      approved_by: "staff-eng"
+      approved_date: "2026-07-22"
+      redistributable: true
+      attribution_required: false
+  selected: "Qwen/Qwen3-ASR-1.7B"
+
+alignment:
+  primary:
+    model_id: "MFA/montreal-forced-aligner"
+    licence: "mit"
+    approved: true
+    approved_by: "staff-eng"
+    approved_date: "2026-07-22"
+    notes: "Primary Hinglish aligner — custom lexicon required (arch doc §3.4b)"
+  eval_ceiling:
+    model_id: "facebook/mms-fa"
+    licence: "cc-by-nc-4.0"
+    approved: false
+    approved_by: ""
+    approved_date: ""
+    eval_only: true
+    notes: "EVAL ONLY — non-commercial. Use to establish accuracy ceiling. Do NOT ship."
+
+diarization:
+  model_id: "pyannote/community-1"
+  licence: "cc-by-4.0"
+  approved: true
+  approved_by: "staff-eng"
+  approved_date: "2026-07-22"
+  attribution_required: true
+  credits_entry: "Speaker diarization powered by pyannote.audio (pyannote/community-1, CC-BY-4.0)"
+
+face_detection:
+  model_id: "opencv/yunet"
+  licence: "mit"
+  approved: true
+  approved_by: "staff-eng"
+  approved_date: "2026-07-22"
+  redistributable: true
+  attribution_required: false
+
+face_recognition:
+  model_id: "opencv/sface"
+  licence: "apache-2.0"
+  approved: true
+  approved_by: "staff-eng"
+  approved_date: "2026-07-22"
+  redistributable: true
+  attribution_required: false
+
+shot_detection:
+  coarse:
+    model_id: "pyscenedetect/content-detector"
+    licence: "bsd-3"
+    approved: true
+    approved_by: "staff-eng"
+    approved_date: "2026-07-22"
+  fine:
+    model_id: "transnetv2"
+    licence: "mit"
+    approved: true
+    approved_by: "staff-eng"
+    approved_date: "2026-07-22"
+
+embedding:
+  dino:
+    model_id: "facebook/dinov2-base"
+    licence: "apache-2.0"
+    approved: true
+    approved_by: "staff-eng"
+    approved_date: "2026-07-22"
+    redistributable: true
+    attribution_required: false
+    notes: "DINOv2 not DINOv3. Apache-2.0, ungated, no redistribution clauses."
+  siglip:
+    model_id: "google/siglip-so400m-patch14-384"
+    licence: "apache-2.0"
+    approved: true
+    approved_by: "staff-eng"
+    approved_date: "2026-07-22"
+
+vad:
+  model_id: "snakers4/silero-vad"
+  licence: "mit"
+  approved: true
+  approved_by: "staff-eng"
+  approved_date: "2026-07-22"
+
+audio_events:
+  model_id: "microsoft/BEATs-iter3plus"
+  licence: "mit"
+  approved: true
+  approved_by: "staff-eng"
+  approved_date: "2026-07-22"

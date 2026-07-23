@@ -1,0 +1,33 @@
+{
+  "clip_id": "clip_020",
+  "gcs_proxy_uri": "gs://broll-golden/clips/clip_020_proxy.mp4",
+  "gcs_wav_uri": "gs://broll-golden/clips/clip_020.wav",
+  "duration_seconds": 18.0,
+  "language": "hi",
+  "footage_type": "architecture",
+  "is_edge_case": true,
+  "edge_case_type": "completely_silent",
+  "edge_case_notes": "Audio track is completely silent — no ambient, no music, no speech. Tests VAD and audio event handling for zero-energy audio.",
+  "ground_truth": {
+    "chunk_type": "BROLL",
+    "tier": "ARCHIVAL",
+    "tc_in": 0.0,
+    "tc_out": 18.0,
+    "scene_description": "Interior architecture shot of historic haveli courtyard, slow tilt up stone columns, completely silent audio track",
+    "has_speech": false,
+    "transcript": null,
+    "face_count": 0,
+    "motion_level": "low",
+    "technical_quality": "sharp",
+    "audio_event_tags": [],
+    "shot_type": "WIDE",
+    "camera_movement": "TILT",
+    "b_roll_suitable": true,
+    "cut_worthy": true,
+    "candidate_in_ts": 1.0,
+    "candidate_out_ts": 17.0
+  },
+  "annotator": "sagar1teotia@gmail.com",
+  "annotated_at": "2026-07-22T00:00:00Z",
+  "annotation_version": "1.0.0"
+}

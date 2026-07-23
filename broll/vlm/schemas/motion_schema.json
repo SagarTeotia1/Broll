@@ -1,0 +1,14 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["camera_movement", "motion_energy", "diversity_score", "shot_type", "composition_quality", "confidence"],
+  "properties": {
+    "camera_movement": {"type": "string", "enum": ["STATIC", "PAN", "TILT", "ZOOM", "DOLLY", "HANDHELD", "CRANE", "UNKNOWN"]},
+    "motion_energy": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+    "diversity_score": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+    "shot_type": {"type": "string", "enum": ["WIDE", "MEDIUM", "CLOSE_UP", "EXTREME_CLOSE_UP", "AERIAL", "UNKNOWN"]},
+    "composition_quality": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+    "confidence": {"type": "number", "minimum": 0.0, "maximum": 1.0}
+  },
+  "additionalProperties": false
+}

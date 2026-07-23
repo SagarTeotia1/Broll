@@ -1,0 +1,30 @@
+{
+  "clip_id": "clip_001",
+  "gcs_proxy_uri": "gs://broll-golden/clips/clip_001_proxy.mp4",
+  "gcs_wav_uri": "gs://broll-golden/clips/clip_001.wav",
+  "duration_seconds": 12.4,
+  "language": "hi",
+  "footage_type": "wedding",
+  "ground_truth": {
+    "chunk_type": "BROLL",
+    "tier": "PREMIUM",
+    "tc_in": 0.0,
+    "tc_out": 12.4,
+    "scene_description": "Wide shot at golden hour, guests arriving at venue",
+    "has_speech": false,
+    "transcript": null,
+    "face_count": 0,
+    "motion_level": "low",
+    "technical_quality": "sharp",
+    "audio_event_tags": ["music"],
+    "shot_type": "WIDE",
+    "camera_movement": "STATIC",
+    "b_roll_suitable": true,
+    "cut_worthy": true,
+    "candidate_in_ts": 0.5,
+    "candidate_out_ts": 11.9
+  },
+  "annotator": "sagar1teotia@gmail.com",
+  "annotated_at": "2026-07-22T00:00:00Z",
+  "annotation_version": "1.0.0"
+}

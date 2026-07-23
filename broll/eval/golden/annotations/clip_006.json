@@ -1,0 +1,30 @@
+{
+  "clip_id": "clip_006",
+  "gcs_proxy_uri": "gs://broll-golden/clips/clip_006_proxy.mp4",
+  "gcs_wav_uri": "gs://broll-golden/clips/clip_006.wav",
+  "duration_seconds": 9.8,
+  "language": "hi",
+  "footage_type": "street",
+  "ground_truth": {
+    "chunk_type": "BROLL",
+    "tier": "STANDARD",
+    "tc_in": 0.0,
+    "tc_out": 9.8,
+    "scene_description": "Busy street market in Chandni Chowk, vendors calling out prices, dense crowd moving through narrow lane",
+    "has_speech": false,
+    "transcript": null,
+    "face_count": 0,
+    "motion_level": "high",
+    "technical_quality": "noisy",
+    "audio_event_tags": ["crowd_noise", "vendor_calls", "traffic", "ambient"],
+    "shot_type": "MEDIUM",
+    "camera_movement": "HANDHELD",
+    "b_roll_suitable": true,
+    "cut_worthy": true,
+    "candidate_in_ts": 0.3,
+    "candidate_out_ts": 9.5
+  },
+  "annotator": "sagar1teotia@gmail.com",
+  "annotated_at": "2026-07-22T00:00:00Z",
+  "annotation_version": "1.0.0"
+}

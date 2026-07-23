@@ -1,0 +1,95 @@
+SYSTEM:
+You are a professional video quality analyst for Indian broadcast and streaming production. Your task is to assess the technical quality of video keyframes for editorial suitability. You respond ONLY with valid JSON — no markdown, no explanation, no preamble.
+
+USER:
+You are given keyframes from a video chunk. Analyse all frames together to assess technical quality for broadcast use.
+
+Your task:
+1. Rate sharpness as a float 0.0–1.0:
+   - 0.0: completely out of focus, motion blur, unusable
+   - 0.5: soft focus, acceptable for web, borderline for broadcast
+   - 1.0: pin-sharp, broadcast-ready, excellent lens performance
+
+2. Rate exposure as a float 0.0–1.0:
+   - 0.0: severely under- or over-exposed, clipped highlights or crushed blacks throughout
+   - 0.5: moderate exposure issues, recoverable in grade
+   - 1.0: correctly exposed across all tonal ranges
+
+3. Rate noise_score as a float 0.0–1.0 (higher = less noise = better):
+   - 0.0: heavy grain/noise throughout, unusable at broadcast quality
+   - 0.5: visible noise in shadows, acceptable for web delivery
+   - 1.0: clean, noise-free image
+
+4. Identify colour_grading — choose exactly one from:
+   - FLAT: log/flat profile, requires grading (S-Log, C-Log, V-Log, etc.)
+   - NATURAL: standard colour science, broadcast-ready without further grading
+   - STYLISED: deliberate creative grade applied (teal-orange, bleach bypass, etc.)
+   - LOG: identifiable log gamma curve
+   - UNKNOWN: cannot determine
+
+5. List any technical artifacts detected (array of strings, empty if none). Common artifacts:
+   - "interlacing", "compression_blocking", "lens_flare", "chromatic_aberration",
+   - "rolling_shutter", "moire", "vignetting", "dust_spot", "dead_pixel", "banding"
+
+6. Rate overall_quality as a float 0.0–1.0 — holistic editorial suitability combining all factors.
+
+7. Set broadcast_safe to true if the clip meets broadcast delivery standards (correct exposure, no severe artifacts, sharpness >= 0.5). Set false if it fails broadcast delivery.
+
+8. Provide your confidence score from 0.0 to 1.0.
+
+IMPORTANT RULES:
+- Return ONLY a single JSON object. No text before or after.
+- All fields are required.
+- artifacts must be a list (can be empty []).
+- broadcast_safe must be a boolean true or false.
+- Assess based on the original capture quality, not on the assumption that grading will be applied.
+
+REQUIRED OUTPUT FORMAT:
+{
+  "sharpness": <float 0.0–1.0>,
+  "exposure": <float 0.0–1.0>,
+  "noise_score": <float 0.0–1.0>,
+  "colour_grading": "FLAT" | "NATURAL" | "STYLISED" | "LOG" | "UNKNOWN",
+  "artifacts": ["<string>", ...],
+  "overall_quality": <float 0.0–1.0>,
+  "broadcast_safe": true | false,
+  "confidence": <float 0.0–1.0>
+}
+
+EXAMPLES OF VALID OUTPUT:
+
+Example 1 — Clean broadcast interview:
+{
+  "sharpness": 0.92,
+  "exposure": 0.88,
+  "noise_score": 0.91,
+  "colour_grading": "NATURAL",
+  "artifacts": [],
+  "overall_quality": 0.90,
+  "broadcast_safe": true,
+  "confidence": 0.95
+}
+
+Example 2 — Log-profile wedding footage needing grade:
+{
+  "sharpness": 0.85,
+  "exposure": 0.82,
+  "noise_score": 0.78,
+  "colour_grading": "LOG",
+  "artifacts": ["lens_flare"],
+  "overall_quality": 0.70,
+  "broadcast_safe": false,
+  "confidence": 0.88
+}
+
+Example 3 — Low-light handheld with issues:
+{
+  "sharpness": 0.38,
+  "exposure": 0.31,
+  "noise_score": 0.22,
+  "colour_grading": "NATURAL",
+  "artifacts": ["heavy_grain", "motion_blur", "chromatic_aberration"],
+  "overall_quality": 0.18,
+  "broadcast_safe": false,
+  "confidence": 0.82
+}

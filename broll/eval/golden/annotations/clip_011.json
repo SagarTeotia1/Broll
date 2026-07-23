@@ -1,0 +1,30 @@
+{
+  "clip_id": "clip_011",
+  "gcs_proxy_uri": "gs://broll-golden/clips/clip_011_proxy.mp4",
+  "gcs_wav_uri": "gs://broll-golden/clips/clip_011.wav",
+  "duration_seconds": 60.0,
+  "language": "hi",
+  "footage_type": "wedding",
+  "ground_truth": {
+    "chunk_type": "MONTAGE",
+    "tier": "PREMIUM",
+    "tc_in": 0.0,
+    "tc_out": 60.0,
+    "scene_description": "Wedding highlights reel montage, rapid cuts between ceremony moments, couple exchange vows, guests celebrating, slow-motion rose petals, colour-graded cinematic look",
+    "has_speech": false,
+    "transcript": null,
+    "face_count": 0,
+    "motion_level": "high",
+    "technical_quality": "sharp",
+    "audio_event_tags": ["music", "applause", "shehnai"],
+    "shot_type": "MIXED",
+    "camera_movement": "MIXED",
+    "b_roll_suitable": true,
+    "cut_worthy": true,
+    "candidate_in_ts": 0.0,
+    "candidate_out_ts": 60.0
+  },
+  "annotator": "sagar1teotia@gmail.com",
+  "annotated_at": "2026-07-22T00:00:00Z",
+  "annotation_version": "1.0.0"
+}

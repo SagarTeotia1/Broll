@@ -1,0 +1,47 @@
+schema_version: "1.0.0"
+
+reject_threshold: 0.20
+
+premium:
+  min_technical_score: 0.80
+  min_motion_diversity: 0.60
+  max_lufs: -14.0
+
+standard:
+  min_technical_score: 0.50
+
+archival:
+  min_technical_score: 0.20
+
+# Footage-type specific thresholds (used in future phases for context-aware assignment)
+footage_type_overrides:
+  wedding:
+    soft_score_threshold: 2.8
+  edtech:
+    soft_score_threshold: 3.2
+  talking_head:
+    soft_score_threshold: 2.5
+  default:
+    soft_score_threshold: 3.0
+
+# Hard triggers — any one fires → FULL/PREMIUM tier regardless of score
+hard_triggers:
+  - field: "vlm_scene.scene_type"
+    value: "EXTERIOR"
+    target_tier: "PREMIUM"
+    condition: "golden_hour_or_blue_hour"
+  - field: "vlm_technical.broadcast_safe"
+    value: false
+    target_tier: "REJECT"
+  - field: "vlm_technical.overall_quality"
+    operator: "lt"
+    threshold: 0.10
+    target_tier: "REJECT"
+
+# Soft score weights for future RecommendationEngine (Phase 11)
+soft_weights:
+  visual_novelty: 2.0
+  motion_energy: 1.5
+  speech_density: 1.0
+  ocr_text_changed: 1.0
+  loudness_delta: 0.5

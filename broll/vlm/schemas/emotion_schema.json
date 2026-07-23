@@ -1,0 +1,26 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["dominant_emotion", "emotional_intensity", "mood_valence", "engagement_level", "per_person_emotions", "confidence"],
+  "properties": {
+    "dominant_emotion": {"type": "string", "enum": ["HAPPY", "SAD", "NEUTRAL", "EXCITED", "TENSE", "SURPRISED", "ANGRY", "UNKNOWN"]},
+    "emotional_intensity": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+    "mood_valence": {"type": "string", "enum": ["POSITIVE", "NEGATIVE", "NEUTRAL"]},
+    "engagement_level": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+    "per_person_emotions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["person_idx", "emotion", "confidence"],
+        "properties": {
+          "person_idx": {"type": "integer"},
+          "emotion": {"type": "string"},
+          "confidence": {"type": "number", "minimum": 0.0, "maximum": 1.0}
+        },
+        "additionalProperties": false
+      }
+    },
+    "confidence": {"type": "number", "minimum": 0.0, "maximum": 1.0}
+  },
+  "additionalProperties": false
+}

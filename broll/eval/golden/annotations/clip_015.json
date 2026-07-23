@@ -1,0 +1,31 @@
+{
+  "clip_id": "clip_015",
+  "gcs_proxy_uri": "gs://broll-golden/clips/clip_015_proxy.mp4",
+  "gcs_wav_uri": "gs://broll-golden/clips/clip_015.wav",
+  "duration_seconds": 42.0,
+  "language": "hi",
+  "footage_type": "edtech",
+  "ground_truth": {
+    "chunk_type": "AROLL",
+    "tier": "STANDARD",
+    "tc_in": 0.0,
+    "tc_out": 42.0,
+    "scene_description": "Lecturer in direct address to camera, standing before projector screen in classroom, delivering recorded lecture content for online course",
+    "has_speech": true,
+    "transcript": "Aaj hum padenge Newton ke teen niyam. Pehla niyam kehta hai ki koi bhi vastu tab tak apni avasta mein rehti hai jab tak koi baahri bal use badlne ki koshish na kare.",
+    "face_count": 1,
+    "motion_level": "low",
+    "technical_quality": "sharp",
+    "audio_event_tags": ["speech"],
+    "shot_type": "MEDIUM",
+    "camera_movement": "STATIC",
+    "b_roll_suitable": false,
+    "cut_worthy": true,
+    "candidate_in_ts": 0.8,
+    "candidate_out_ts": 41.2,
+    "word_timestamps_available": true
+  },
+  "annotator": "sagar1teotia@gmail.com",
+  "annotated_at": "2026-07-22T00:00:00Z",
+  "annotation_version": "1.0.0"
+}

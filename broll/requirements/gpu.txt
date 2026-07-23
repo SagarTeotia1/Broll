@@ -1,0 +1,27 @@
+# GPU-specific requirements — install on H100/L40S worker nodes only
+# Not included in pyproject.toml to keep CPU/dev installs clean
+
+vllm==0.9.1
+torch==2.3.1
+torchvision==0.18.1
+torchaudio==2.3.1
+transformers==4.42.3
+accelerate==0.30.0
+triton==2.3.1
+
+# ASR (Phase 5b)
+faster-whisper==1.0.3
+whisperx==3.1.5
+
+# Audio (Phase 6)
+silero-vad==5.1
+librosa==0.10.2
+pyloudnorm==0.1.1
+soundfile==0.12.1
+panns-inference==0.1.0
+
+# Shot detection (Phase 7)
+transnetv2==0.1.0
+
+# Vector store (Phase 9)
+qdrant-client>=1.9.0

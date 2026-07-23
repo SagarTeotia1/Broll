@@ -1,0 +1,33 @@
+{
+  "clip_id": "clip_023",
+  "gcs_proxy_uri": "gs://broll-golden/clips/clip_023_proxy.mp4",
+  "gcs_wav_uri": "gs://broll-golden/clips/clip_023.wav",
+  "duration_seconds": 20.0,
+  "language": "hi",
+  "footage_type": "street",
+  "is_edge_case": true,
+  "edge_case_type": "low_light_night_shoot",
+  "edge_case_notes": "Night exterior with ISO noise and underexposure. Tests low_light classification and whether VLM degrades gracefully on dark frames.",
+  "ground_truth": {
+    "chunk_type": "BROLL",
+    "tier": "ARCHIVAL",
+    "tc_in": 0.0,
+    "tc_out": 20.0,
+    "scene_description": "Night street shoot in old city area, heavy ISO grain, neon shop signs partially illuminate the alley, underexposed faces and architecture barely distinguishable",
+    "has_speech": false,
+    "transcript": null,
+    "face_count": 0,
+    "motion_level": "low",
+    "technical_quality": "low_light",
+    "audio_event_tags": ["ambient", "distant_traffic"],
+    "shot_type": "WIDE",
+    "camera_movement": "HANDHELD",
+    "b_roll_suitable": false,
+    "cut_worthy": false,
+    "candidate_in_ts": null,
+    "candidate_out_ts": null
+  },
+  "annotator": "sagar1teotia@gmail.com",
+  "annotated_at": "2026-07-22T00:00:00Z",
+  "annotation_version": "1.0.0"
+}

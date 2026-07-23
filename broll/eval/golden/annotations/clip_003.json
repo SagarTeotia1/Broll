@@ -1,0 +1,30 @@
+{
+  "clip_id": "clip_003",
+  "gcs_proxy_uri": "gs://broll-golden/clips/clip_003_proxy.mp4",
+  "gcs_wav_uri": "gs://broll-golden/clips/clip_003.wav",
+  "duration_seconds": 8.2,
+  "language": "hi-en",
+  "footage_type": "talking_head",
+  "ground_truth": {
+    "chunk_type": "INTERVIEW",
+    "tier": "STANDARD",
+    "tc_in": 0.0,
+    "tc_out": 8.2,
+    "scene_description": "Two-person interview, subject speaking to camera",
+    "has_speech": true,
+    "transcript": "Basically hamara approach yeh hai ki hum first principles se start karte hain",
+    "face_count": 2,
+    "motion_level": "none",
+    "technical_quality": "sharp",
+    "audio_event_tags": ["speech"],
+    "shot_type": "MEDIUM",
+    "camera_movement": "STATIC",
+    "b_roll_suitable": false,
+    "cut_worthy": false,
+    "candidate_in_ts": null,
+    "candidate_out_ts": null
+  },
+  "annotator": "sagar1teotia@gmail.com",
+  "annotated_at": "2026-07-22T00:00:00Z",
+  "annotation_version": "1.0.0"
+}

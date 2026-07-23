@@ -1,0 +1,50 @@
+name: Licence CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  licence-check:
+    name: Licence Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -e ".[dev]" --quiet
+      - name: Run licence check
+        run: python scripts/licence_check.py --ci
+
+  unit-tests:
+    name: Unit Tests (no DB)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -e ".[dev]" --quiet
+      - name: Run unit tests
+        run: python -m pytest tests/test_hash.py tests/test_licence_check.py -v --tb=short
+
+  phase0-gate:
+    name: Phase 0 Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -e ".[dev]" --quiet
+      - name: Run Phase 0 eval gate
+        run: python -m eval.score --phase 0 --golden-dir eval/golden/annotations/ --no-gcs

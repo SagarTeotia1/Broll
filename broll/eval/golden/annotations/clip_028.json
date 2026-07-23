@@ -1,0 +1,33 @@
+{
+  "clip_id": "clip_028",
+  "gcs_proxy_uri": "gs://broll-golden/clips/clip_028_proxy.mp4",
+  "gcs_wav_uri": "gs://broll-golden/clips/clip_028.wav",
+  "duration_seconds": 16.5,
+  "language": "hi",
+  "footage_type": "street",
+  "is_edge_case": true,
+  "edge_case_type": "crowd_noise_dominant",
+  "edge_case_notes": "Crowd noise dominates audio — tests VAD and speech/non-speech separation when SNR is very low.",
+  "ground_truth": {
+    "chunk_type": "BROLL",
+    "tier": "STANDARD",
+    "tc_in": 0.0,
+    "tc_out": 16.5,
+    "scene_description": "Street protest or political rally in Hindi-speaking area, dense crowd chanting slogans, camera pans across crowd — individual speech inaudible under crowd noise",
+    "has_speech": false,
+    "transcript": null,
+    "face_count": 0,
+    "motion_level": "medium",
+    "technical_quality": "noisy",
+    "audio_event_tags": ["crowd_cheer", "chanting", "megaphone", "ambient"],
+    "shot_type": "WIDE",
+    "camera_movement": "PAN",
+    "b_roll_suitable": true,
+    "cut_worthy": true,
+    "candidate_in_ts": 1.0,
+    "candidate_out_ts": 15.5
+  },
+  "annotator": "sagar1teotia@gmail.com",
+  "annotated_at": "2026-07-22T00:00:00Z",
+  "annotation_version": "1.0.0"
+}

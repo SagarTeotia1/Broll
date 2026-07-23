@@ -1,0 +1,33 @@
+{
+  "clip_id": "clip_022",
+  "gcs_proxy_uri": "gs://broll-golden/clips/clip_022_proxy.mp4",
+  "gcs_wav_uri": "gs://broll-golden/clips/clip_022.wav",
+  "duration_seconds": 25.0,
+  "language": "hi",
+  "footage_type": "festival",
+  "is_edge_case": true,
+  "edge_case_type": "rapid_cuts_montage",
+  "edge_case_notes": "Average shot length under 1 second. Tests chunker boundary detection at high cut frequency — risk of over-segmentation.",
+  "ground_truth": {
+    "chunk_type": "MONTAGE",
+    "tier": "PREMIUM",
+    "tc_in": 0.0,
+    "tc_out": 25.0,
+    "scene_description": "Holi celebration rapid-cut montage, sub-second cuts between colour powder throws, joyful faces, water balloons and crowd revelry — designed as high-energy promo opener",
+    "has_speech": false,
+    "transcript": null,
+    "face_count": 0,
+    "motion_level": "high",
+    "technical_quality": "sharp",
+    "audio_event_tags": ["music", "crowd_cheer", "drums"],
+    "shot_type": "MIXED",
+    "camera_movement": "MIXED",
+    "b_roll_suitable": false,
+    "cut_worthy": true,
+    "candidate_in_ts": 0.0,
+    "candidate_out_ts": 25.0
+  },
+  "annotator": "sagar1teotia@gmail.com",
+  "annotated_at": "2026-07-22T00:00:00Z",
+  "annotation_version": "1.0.0"
+}

@@ -1,0 +1,31 @@
+{
+  "clip_id": "clip_008",
+  "gcs_proxy_uri": "gs://broll-golden/clips/clip_008_proxy.mp4",
+  "gcs_wav_uri": "gs://broll-golden/clips/clip_008.wav",
+  "duration_seconds": 45.0,
+  "language": "en",
+  "footage_type": "talking_head",
+  "ground_truth": {
+    "chunk_type": "INTERVIEW",
+    "tier": "PREMIUM",
+    "tc_in": 0.0,
+    "tc_out": 45.0,
+    "scene_description": "CEO talking head interview in 4K, subject in business attire seated against branded backdrop, direct to camera",
+    "has_speech": true,
+    "transcript": "When we started this company, we knew that the Indian market needed a fundamentally different approach to technology education. Our mission has always been to make world-class learning accessible.",
+    "face_count": 1,
+    "motion_level": "low",
+    "technical_quality": "sharp",
+    "audio_event_tags": ["speech"],
+    "shot_type": "MEDIUM_CLOSE_UP",
+    "camera_movement": "STATIC",
+    "b_roll_suitable": false,
+    "cut_worthy": true,
+    "candidate_in_ts": 0.8,
+    "candidate_out_ts": 44.2,
+    "word_timestamps_available": true
+  },
+  "annotator": "sagar1teotia@gmail.com",
+  "annotated_at": "2026-07-22T00:00:00Z",
+  "annotation_version": "1.0.0"
+}

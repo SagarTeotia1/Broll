@@ -1,0 +1,65 @@
+# =============================================================================
+# Stage 1 — builder
+# Installs all Python dependencies into a prefix that can be copied cleanly
+# into the slim runtime image.
+# =============================================================================
+FROM python:3.12-slim AS builder
+
+# System build tools + ffmpeg (needed for any C-extension builds at install time)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    gcc \
+    g++ \
+    ffmpeg \
+    libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /build
+
+# Copy dependency manifest first so Docker can cache the pip layer
+COPY pyproject.toml ./
+# Copy source tree (needed for editable / src-layout installs)
+COPY . .
+
+# Install into an isolated prefix so we can COPY it wholesale later
+RUN pip install --upgrade pip --quiet \
+    && pip install --prefix=/install . --quiet
+
+# =============================================================================
+# Stage 2 — runtime
+# Minimal CUDA runtime image; no build tools, no source code.
+# GPU access is provided by nvidia-container-toolkit at docker run time
+# (docker run --gpus all ...) — no CUDA libs need to be baked into the image
+# for Python-level torch/onnxruntime-gpu, which bundle their own CUDA wheels.
+# =============================================================================
+FROM python:3.12-slim
+
+# Avoid interactive prompts during apt installs
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Runtime system libs only
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ffmpeg \
+    libpq5 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Pull installed packages from builder stage
+COPY --from=builder /install /usr/local
+
+WORKDIR /app
+
+# Copy application source
+COPY --from=builder /build .
+
+# ---------------------------------------------------------------------------
+# Runtime environment
+# ---------------------------------------------------------------------------
+ENV PYTHONPATH=/app
+# Disable output buffering so logs stream immediately to Docker / k8s
+ENV PYTHONUNBUFFERED=1
+ENV PYTHONDONTWRITEBYTECODE=1
+# CUDA visibility — override at runtime if needed
+ENV NVIDIA_VISIBLE_DEVICES=all
+ENV NVIDIA_DRIVER_CAPABILITIES=compute,utility
+
+ENTRYPOINT ["python", "-m", "broll.queue.worker"]

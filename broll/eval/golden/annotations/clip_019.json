@@ -1,0 +1,33 @@
+{
+  "clip_id": "clip_019",
+  "gcs_proxy_uri": "gs://broll-golden/clips/clip_019_proxy.mp4",
+  "gcs_wav_uri": "gs://broll-golden/clips/clip_019.wav",
+  "duration_seconds": 1.2,
+  "language": "hi",
+  "footage_type": "wedding",
+  "is_edge_case": true,
+  "edge_case_type": "very_short_clip",
+  "edge_case_notes": "Duration 1.2s — below typical minimum shot length. Tests duration floor handling in chunker.",
+  "ground_truth": {
+    "chunk_type": "BROLL",
+    "tier": "STANDARD",
+    "tc_in": 0.0,
+    "tc_out": 1.2,
+    "scene_description": "Flash cutaway — single frame burst of confetti explosion at wedding celebration, too short for sustained use",
+    "has_speech": false,
+    "transcript": null,
+    "face_count": 0,
+    "motion_level": "high",
+    "technical_quality": "sharp",
+    "audio_event_tags": ["crowd_cheer"],
+    "shot_type": "CLOSE_UP",
+    "camera_movement": "STATIC",
+    "b_roll_suitable": false,
+    "cut_worthy": false,
+    "candidate_in_ts": null,
+    "candidate_out_ts": null
+  },
+  "annotator": "sagar1teotia@gmail.com",
+  "annotated_at": "2026-07-22T00:00:00Z",
+  "annotation_version": "1.0.0"
+}

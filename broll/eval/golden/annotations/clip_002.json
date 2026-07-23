@@ -1,0 +1,32 @@
+{
+  "clip_id": "clip_002",
+  "gcs_proxy_uri": "gs://broll-golden/clips/clip_002_proxy.mp4",
+  "gcs_wav_uri": "gs://broll-golden/clips/clip_002.wav",
+  "duration_seconds": 18.7,
+  "language": "hi-en",
+  "footage_type": "edtech",
+  "ground_truth": {
+    "chunk_type": "INTERVIEW",
+    "tier": "PREMIUM",
+    "tc_in": 0.0,
+    "tc_out": 18.7,
+    "scene_description": "Instructor explains concept at whiteboard with slide text visible",
+    "has_speech": true,
+    "transcript": "So the key thing to understand is — matrix multiplication ka concept yahan se aata hai",
+    "face_count": 1,
+    "motion_level": "minimal",
+    "technical_quality": "sharp",
+    "audio_event_tags": ["speech"],
+    "shot_type": "MEDIUM_CLOSE_UP",
+    "camera_movement": "STATIC",
+    "b_roll_suitable": false,
+    "cut_worthy": true,
+    "on_screen_text": ["MATRIX MULTIPLICATION", "Chapter 3"],
+    "candidate_in_ts": 1.2,
+    "candidate_out_ts": 17.8,
+    "word_timestamps_available": true
+  },
+  "annotator": "sagar1teotia@gmail.com",
+  "annotated_at": "2026-07-22T00:00:00Z",
+  "annotation_version": "1.0.0"
+}

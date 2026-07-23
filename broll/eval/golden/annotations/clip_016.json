@@ -1,0 +1,31 @@
+{
+  "clip_id": "clip_016",
+  "gcs_proxy_uri": "gs://broll-golden/clips/clip_016_proxy.mp4",
+  "gcs_wav_uri": "gs://broll-golden/clips/clip_016.wav",
+  "duration_seconds": 28.5,
+  "language": "en",
+  "footage_type": "talking_head",
+  "ground_truth": {
+    "chunk_type": "AROLL",
+    "tier": "STANDARD",
+    "tc_in": 0.0,
+    "tc_out": 28.5,
+    "scene_description": "YouTube creator talking head, casual home studio setup with ring light and bookshelf background, addressing audience directly",
+    "has_speech": true,
+    "transcript": "Hey guys, welcome back to the channel. Today we are going to break down everything you need to know about getting started with machine learning, even if you have zero coding experience.",
+    "face_count": 1,
+    "motion_level": "low",
+    "technical_quality": "sharp",
+    "audio_event_tags": ["speech"],
+    "shot_type": "MEDIUM_CLOSE_UP",
+    "camera_movement": "STATIC",
+    "b_roll_suitable": false,
+    "cut_worthy": true,
+    "candidate_in_ts": 0.5,
+    "candidate_out_ts": 28.0,
+    "word_timestamps_available": true
+  },
+  "annotator": "sagar1teotia@gmail.com",
+  "annotated_at": "2026-07-22T00:00:00Z",
+  "annotation_version": "1.0.0"
+}

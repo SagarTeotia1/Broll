@@ -1,0 +1,1942 @@
+# BRoll Context Pipeline â€” Complete Phase-by-Phase Implementation Plan
+
+---
+
+## Preliminary: Repository Bootstrap
+
+Before any phase begins, the engineer runs the following to establish the repo skeleton. This is not a phase â€” it is the zero-state.
+
+**Directory structure to create manually:**
+
+```
+broll/
+â”œâ”€â”€ ingest/
+â”œâ”€â”€ planner/
+â”œâ”€â”€ audio/
+â”œâ”€â”€ speech/
+â”œâ”€â”€ vision/
+â”œâ”€â”€ vlm/
+â”‚   â”œâ”€â”€ prompts/
+â”‚   â”œâ”€â”€ schemas/
+â”‚   â””â”€â”€ passes/
+â”œâ”€â”€ memory/
+â”‚   â””â”€â”€ migrations/
+â”œâ”€â”€ index/
+â”œâ”€â”€ edit/
+â”œâ”€â”€ export/
+â”œâ”€â”€ queue/
+â”œâ”€â”€ eval/
+â”‚   â””â”€â”€ golden/
+â”œâ”€â”€ config/
+â”œâ”€â”€ infrastructure/
+â”‚   â””â”€â”€ ai/
+â”œâ”€â”€ tests/
+â””â”€â”€ scripts/
+```
+
+Every Python package directory gets an `__init__.py`. The root gets `pyproject.toml`, `.env.example`, `Makefile`, and `docker-compose.yml`.
+
+---
+
+## Postgres DDL (from Â§8 â€” used across Phases 1, 4, 11)
+
+This DDL is the canonical schema. Engineers copy this verbatim into `memory/migrations/001_initial.sql`.
+
+```sql
+-- Enable extensions
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+CREATE EXTENSION IF NOT EXISTS "pg_trgm";
+
+-- Enum types
+CREATE TYPE task_status AS ENUM (
+    'pending', 'claimed', 'running', 'done', 'failed', 'cancelled'
+);
+
+CREATE TYPE chunk_type AS ENUM (
+    'BROLL', 'INTERVIEW', 'MONTAGE', 'AROLL', 'TITLE_CARD', 'UNKNOWN'
+);
+
+CREATE TYPE tier_type AS ENUM (
+    'PREMIUM', 'STANDARD', 'ARCHIVAL', 'REJECT'
+);
+
+-- Projects table
+CREATE TABLE projects (
+    project_id      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    client_id       TEXT NOT NULL,
+    title           TEXT NOT NULL,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    meta            JSONB NOT NULL DEFAULT '{}'
+);
+
+-- Ingest tasks queue
+CREATE TABLE tasks (
+    task_id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id      UUID NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+    client_id       TEXT NOT NULL,
+    status          task_status NOT NULL DEFAULT 'pending',
+    priority        SMALLINT NOT NULL DEFAULT 5,
+    proxy_uri       TEXT NOT NULL,          -- gs:// or s3:// path to 1080p H.264 proxy
+    wav_uri         TEXT NOT NULL,          -- gs:// or s3:// path to 16kHz mono WAV
+    original_uri    TEXT,                   -- on-premise reference (never copied to cloud)
+    claimed_by      TEXT,                   -- worker node hostname
+    claimed_at      TIMESTAMPTZ,
+    started_at      TIMESTAMPTZ,
+    completed_at    TIMESTAMPTZ,
+    error_msg       TEXT,
+    retry_count     SMALLINT NOT NULL DEFAULT 0,
+    max_retries     SMALLINT NOT NULL DEFAULT 3,
+    phase_cursor    JSONB NOT NULL DEFAULT '{}',  -- resumability: last completed sub-step
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX tasks_status_priority_idx ON tasks (status, priority DESC, created_at ASC)
+    WHERE status = 'pending';
+CREATE INDEX tasks_project_idx ON tasks (project_id);
+
+-- Chunk nodes (the core knowledge store)
+CREATE TABLE chunk_nodes (
+    chunk_id        TEXT PRIMARY KEY,        -- BLAKE3 content-addressed, namespaced by client_id
+    project_id      UUID NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+    client_id       TEXT NOT NULL,
+    task_id         UUID REFERENCES tasks(task_id),
+    schema_version  TEXT NOT NULL DEFAULT '1.0.0',
+
+    -- Temporal
+    tc_in           DOUBLE PRECISION NOT NULL,   -- seconds, proxy timecode
+    tc_out          DOUBLE PRECISION NOT NULL,
+    duration        DOUBLE PRECISION GENERATED ALWAYS AS (tc_out - tc_in) STORED,
+
+    -- J/L cut fields (Phase 1)
+    j_cut_audio_in  DOUBLE PRECISION,            -- audio starts before video cut
+    l_cut_audio_out DOUBLE PRECISION,            -- audio extends past video cut
+
+    -- Edit candidate in/out with word-boundary snapping (Phase 8)
+    candidate_in    DOUBLE PRECISION,
+    candidate_out   DOUBLE PRECISION,
+
+    -- Classification
+    chunk_type      chunk_type NOT NULL DEFAULT 'UNKNOWN',
+    tier            tier_type NOT NULL DEFAULT 'STANDARD',
+
+    -- VLM outputs (JSONB for flexibility across schema versions)
+    vlm_scene       JSONB,
+    vlm_action      JSONB,
+    vlm_motion      JSONB,
+    vlm_emotion     JSONB,
+    vlm_technical   JSONB,
+
+    -- Audio
+    audio_lufs      DOUBLE PRECISION,
+    audio_vad       JSONB,
+    audio_events    JSONB,
+    beats           JSONB,
+    room_tone_db    DOUBLE PRECISION,
+
+    -- Speech
+    transcript      TEXT,
+    words           JSONB,                       -- word-level alignment [{word, start, end, conf}]
+    speaker_id      TEXT,
+    language        TEXT,
+
+    -- Vision
+    keyframe_uris   JSONB,                       -- list of gs:// URIs to persisted keyframes
+    face_ids        JSONB,                       -- list of person_ids (project-scoped)
+    embedding_dino  JSONB,                       -- DINOv2 embedding (list of floats)
+    embedding_siglip JSONB,                      -- SigLIP embedding
+
+    -- Sync group (multicam / dual-system audio)
+    sync_group_id   TEXT,
+    sync_role       TEXT,                        -- 'primary' | 'secondary' | 'iso'
+
+    -- Retrieval
+    qa_passed       BOOLEAN NOT NULL DEFAULT FALSE,
+    edit_priority   SMALLINT,
+
+    -- Provenance
+    provenance      JSONB NOT NULL,              -- ProvenanceBlock (see below)
+
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX chunk_nodes_project_idx ON chunk_nodes (project_id);
+CREATE INDEX chunk_nodes_client_idx ON chunk_nodes (client_id);
+CREATE INDEX chunk_nodes_type_tier_idx ON chunk_nodes (chunk_type, tier);
+CREATE INDEX chunk_nodes_sync_group_idx ON chunk_nodes (sync_group_id) WHERE sync_group_id IS NOT NULL;
+CREATE INDEX chunk_nodes_vlm_scene_gin ON chunk_nodes USING GIN (vlm_scene);
+CREATE INDEX chunk_nodes_provenance_gin ON chunk_nodes USING GIN (provenance);
+
+-- Person registry (project-scoped, Phase 10)
+CREATE TABLE persons (
+    person_id       TEXT NOT NULL,              -- project-scoped: sha256(project_id + face_cluster_id)[:12]
+    project_id      UUID NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+    client_id       TEXT NOT NULL,
+    label           TEXT,                       -- human-assigned name (nullable until labelled)
+    embedding_mean  JSONB NOT NULL,             -- mean SFace embedding across all confirmed appearances
+    appearance_count INTEGER NOT NULL DEFAULT 1,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (person_id, project_id)
+);
+
+-- Sync groups (Phase 1)
+CREATE TABLE sync_groups (
+    sync_group_id   TEXT PRIMARY KEY,
+    project_id      UUID NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+    role_map        JSONB NOT NULL DEFAULT '{}',  -- {task_id: role}
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- QA gate log (Phase 11)
+CREATE TABLE qa_log (
+    qa_id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    chunk_id        TEXT NOT NULL REFERENCES chunk_nodes(chunk_id) ON DELETE CASCADE,
+    phase           TEXT NOT NULL,
+    checks          JSONB NOT NULL,
+    passed          BOOLEAN NOT NULL,
+    gated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Trigger: updated_at auto-maintenance
+CREATE OR REPLACE FUNCTION touch_updated_at()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN NEW.updated_at = NOW(); RETURN NEW; END;
+$$;
+
+CREATE TRIGGER tasks_updated_at BEFORE UPDATE ON tasks
+    FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
+
+CREATE TRIGGER chunk_nodes_updated_at BEFORE UPDATE ON chunk_nodes
+    FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
+```
+
+---
+
+## Canonical Pydantic Schemas (referenced across all phases)
+
+These live in `memory/schemas.py` and are imported everywhere. No phase duplicates them.
+
+```python
+# memory/schemas.py
+
+from __future__ import annotations
+from typing import Literal, Optional, List, Dict, Any
+from pydantic import BaseModel, Field
+import time
+
+SchemaVersion = Literal["1.0.0"]
+
+class ProvenanceBlock(BaseModel):
+    schema_version: SchemaVersion = "1.0.0"
+    model_id: str                           # e.g. "Qwen/Qwen3-VL-30B-A3B-Instruct-FP8"
+    model_commit: str                       # git SHA of model weights manifest
+    prompt_hash: str                        # BLAKE3 of the rendered prompt string
+    sampling_params: Dict[str, Any]         # temperature, top_p, guided_json, etc.
+    inference_host: str                     # hostname of vLLM node
+    inference_latency_ms: float
+    pipeline_version: str                   # git SHA of this repo at time of run
+    created_at_unix: float = Field(default_factory=time.time)
+    pass_name: str                          # e.g. "scene_pass_v1"
+
+class WordAlignment(BaseModel):
+    word: str
+    start: float        # seconds
+    end: float
+    confidence: float
+
+class AudioVAD(BaseModel):
+    segments: List[tuple[float, float]]     # [(start, end), ...]
+    model_id: str
+
+class ChunkNode(BaseModel):
+    chunk_id: str                           # BLAKE3 content-addressed
+    project_id: str
+    client_id: str
+    task_id: Optional[str] = None
+    schema_version: SchemaVersion = "1.0.0"
+
+    # Temporal
+    tc_in: float
+    tc_out: float
+    j_cut_audio_in: Optional[float] = None
+    l_cut_audio_out: Optional[float] = None
+    candidate_in: Optional[float] = None
+    candidate_out: Optional[float] = None
+
+    # Classification
+    chunk_type: Literal["BROLL","INTERVIEW","MONTAGE","AROLL","TITLE_CARD","UNKNOWN"] = "UNKNOWN"
+    tier: Literal["PREMIUM","STANDARD","ARCHIVAL","REJECT"] = "STANDARD"
+
+    # VLM outputs
+    vlm_scene: Optional[Dict[str, Any]] = None
+    vlm_action: Optional[Dict[str, Any]] = None
+    vlm_motion: Optional[Dict[str, Any]] = None
+    vlm_emotion: Optional[Dict[str, Any]] = None
+    vlm_technical: Optional[Dict[str, Any]] = None
+
+    # Audio
+    audio_lufs: Optional[float] = None
+    audio_vad: Optional[AudioVAD] = None
+    audio_events: Optional[List[Dict[str, Any]]] = None
+    beats: Optional[List[float]] = None
+    room_tone_db: Optional[float] = None
+
+    # Speech
+    transcript: Optional[str] = None
+    words: Optional[List[WordAlignment]] = None
+    speaker_id: Optional[str] = None
+    language: Optional[str] = None
+
+    # Vision
+    keyframe_uris: List[str] = Field(default_factory=list)
+    face_ids: List[str] = Field(default_factory=list)
+    embedding_dino: Optional[List[float]] = None
+    embedding_siglip: Optional[List[float]] = None
+
+    # Sync
+    sync_group_id: Optional[str] = None
+    sync_role: Optional[Literal["primary","secondary","iso"]] = None
+
+    # QA / retrieval
+    qa_passed: bool = False
+    edit_priority: Optional[int] = None
+
+    # Provenance
+    provenance: ProvenanceBlock
+
+class TaskRow(BaseModel):
+    task_id: str
+    project_id: str
+    client_id: str
+    status: Literal["pending","claimed","running","done","failed","cancelled"] = "pending"
+    priority: int = 5
+    proxy_uri: str
+    wav_uri: str
+    original_uri: Optional[str] = None
+    claimed_by: Optional[str] = None
+    phase_cursor: Dict[str, Any] = Field(default_factory=dict)
+    retry_count: int = 0
+    max_retries: int = 3
+```
+
+---
+
+## `config/models.yaml` â€” Canonical Structure (from Â§15)
+
+```yaml
+# config/models.yaml
+schema_version: "1.0.0"
+
+vlm:
+  primary:
+    model_id: "Qwen/Qwen3-VL-30B-A3B-Instruct-FP8"
+    provider: "vllm"
+    endpoint: "${VLLM_ENDPOINT}"           # env var injected at runtime
+    gpu_type: "H100_80GB"
+    tensor_parallel: 4
+    max_model_len: 32768
+    quantization: "fp8"
+    licence: "apache-2.0"
+    licence_url: "https://huggingface.co/Qwen/Qwen3-VL-30B-A3B-Instruct-FP8/blob/main/LICENSE"
+    approved: true
+    approved_by: "staff-eng"
+    approved_date: "2026-07-22"
+
+asr:
+  candidates:
+    - model_id: "Qwen/Qwen3-ASR-1.7B"
+      licence: "apache-2.0"
+      approved: true
+    - model_id: "ai4bharat/indicwhisper-v2"   # Srota
+      licence: "mit"
+      approved: true
+    - model_id: "openai/whisper-large-v3"
+      licence: "mit"
+      approved: true
+  selected: "Qwen/Qwen3-ASR-1.7B"            # updated after Phase 5b bake-off
+
+face_detection:
+  model_id: "opencv/yunet"
+  licence: "mit"
+  approved: true
+
+face_recognition:
+  model_id: "opencv/sface"
+  licence: "apache-2.0"
+  approved: true
+
+shot_detection:
+  model_id: "transnetv2"
+  licence: "mit"
+  approved: true
+
+embedding:
+  dino:
+    model_id: "facebook/dinov2-large"
+    licence: "apache-2.0"
+    approved: true
+  siglip:
+    model_id: "google/siglip-so400m-patch14-384"
+    licence: "apache-2.0"
+    approved: true
+
+vad:
+  model_id: "snakers4/silero-vad"
+  licence: "mit"
+  approved: true
+```
+
+**Licence CI check** (Phase 1b) fails the build if `approved: false` or `approved_by` is missing for any entry.
+
+---
+
+## vLLM Launch Command (from Â§7)
+
+```bash
+python -m vllm.entrypoints.openai.api_server \
+  --model Qwen/Qwen3-VL-30B-A3B-Instruct-FP8 \
+  --tensor-parallel-size 4 \
+  --max-model-len 32768 \
+  --quantization fp8 \
+  --gpu-memory-utilization 0.92 \
+  --enable-prefix-caching \
+  --disable-log-requests \
+  --port 8100 \
+  --host 0.0.0.0 \
+  --served-model-name qwen3-vl \
+  --guided-decoding-backend outlines
+```
+
+SM120 day-one check: add `--device blackwell` once vLLM >= 0.9 ships Blackwell support. Until then, run `nvidia-smi` to confirm `RTX PRO 6000 Blackwell` is visible; if not, fall back to L40S sweep node.
+
+---
+
+## Phase 0 â€” Golden Set + Eval Harness (~3.5 days)
+
+### Goal
+
+Before any production code is written, establish a ground-truth golden set of at least 30 manually-annotated video clips covering all `chunk_type` values, all tier levels, and the language mix (Hindi, English, Hinglish, Tamil, Telugu) representative of the actual client base. Build the eval harness that will score every subsequent phase against this golden set. This is the non-negotiable quality floor: no phase ships if it regresses the golden set score below phase threshold. The golden set lives in version control (clips stored on GCS, annotations in JSON committed to the repo).
+
+### Files created / modified
+
+- `eval/golden/README.md` â€” annotation schema documentation, instructions for human annotators
+- `eval/golden/manifest.json` â€” master list of all golden clips with GCS URIs, ground-truth annotations
+- `eval/golden/annotations/clip_001.json` through `clip_030.json` â€” per-clip ground truth
+- `eval/score.py` â€” main eval runner: loads manifest, runs pipeline stubs, computes metrics
+- `eval/sweep.py` â€” parameter sweep driver (used in Phase 4+)
+- `eval/metrics.py` â€” metric definitions: chunk_type accuracy, tier precision/recall, transcript WER, temporal IoU, face_id consistency
+- `eval/__init__.py`
+- `config/models.yaml` â€” initial stub with VLM placeholder
+- `config/sampling.yaml` â€” initial sampling params
+- `config/tiers.yaml` â€” tier thresholds (used by planner)
+- `pyproject.toml` â€” project metadata, all dev dependencies
+- `.env.example` â€” all required environment variables documented
+- `Makefile` â€” targets: `make eval`, `make lint`, `make test`, `make migrate`
+- `scripts/annotate_clip.py` â€” CLI helper for human annotators to produce `clip_NNN.json`
+- `scripts/upload_golden.py` â€” uploads local clip files to GCS golden bucket
+
+### Golden clip annotation schema (`eval/golden/annotations/clip_001.json`)
+
+```json
+{
+  "clip_id": "clip_001",
+  "gcs_proxy_uri": "gs://broll-golden/clips/clip_001_proxy.mp4",
+  "gcs_wav_uri": "gs://broll-golden/clips/clip_001.wav",
+  "duration_seconds": 12.4,
+  "language": "hi",
+  "ground_truth": {
+    "chunk_type": "BROLL",
+    "tier": "PREMIUM",
+    "tc_in": 0.0,
+    "tc_out": 12.4,
+    "scene_description": "Wide shot of Rajasthan desert at golden hour, camel caravan in foreground",
+    "has_speech": false,
+    "transcript": null,
+    "face_count": 0,
+    "motion_level": "low",
+    "technical_quality": "sharp",
+    "audio_event_tags": ["wind", "camel_bells"]
+  },
+  "annotator": "sagar1teotia@gmail.com",
+  "annotated_at": "2026-07-22T00:00:00Z",
+  "annotation_version": "1.0.0"
+}
+```
+
+### Metric definitions (`eval/metrics.py` key functions)
+
+```python
+# Chunk type accuracy = exact match fraction
+# Tier accuracy = exact match fraction (ordered: PREMIUM > STANDARD > ARCHIVAL > REJECT)
+# Transcript WER = word error rate via jiwer
+# Temporal IoU = intersection / union of (tc_in, tc_out) pairs
+# Face consistency = fraction of clips where face_count matches ground truth Â±0
+
+def chunk_type_accuracy(predictions, ground_truths) -> float: ...
+def tier_accuracy(predictions, ground_truths) -> float: ...
+def transcript_wer(predictions, ground_truths) -> float: ...  # jiwer.wer
+def temporal_iou(pred_in, pred_out, gt_in, gt_out) -> float: ...
+def face_consistency(predictions, ground_truths) -> float: ...
+
+def score_phase(phase: int, predictions: list[dict]) -> dict:
+    return {
+        "phase": phase,
+        "n_clips": len(predictions),
+        "chunk_type_accuracy": chunk_type_accuracy(...),
+        "tier_accuracy": tier_accuracy(...),
+        "transcript_wer": transcript_wer(...),
+        "mean_temporal_iou": ...,
+        "face_consistency": ...,
+        "passed": all_above_threshold(phase),
+    }
+```
+
+### Dependencies
+
+```
+pip install \
+  pydantic==2.7.4 \
+  jiwer==3.0.4 \
+  rich==13.7.1 \
+  typer==0.12.3 \
+  python-dotenv==1.0.1 \
+  google-cloud-storage==2.17.0 \
+  psycopg[binary,pool]==3.1.19 \
+  httpx==0.27.0 \
+  pytest==8.2.2 \
+  pytest-asyncio==0.23.7 \
+  blake3==0.4.1 \
+  pyyaml==6.0.1 \
+  numpy==1.26.4
+```
+
+### Implementation notes
+
+- The golden set MUST cover: at least 5 BROLL, 5 INTERVIEW, 3 MONTAGE, 3 AROLL, 2 TITLE_CARD, 12 edge cases (very short clips < 2s, completely silent, pure music, rapid cuts, low light, motion blur, mixed-language speech).
+- Annotations are committed as JSON to `eval/golden/annotations/`. The actual video files never touch the repo â€” only GCS URIs.
+- `eval/score.py --phase 0` is a dry run: it validates manifest integrity, checks all GCS URIs are reachable (HEAD request), and confirms the annotation schema validates against the Pydantic models in `memory/schemas.py`.
+- `sampling.yaml` sets `temperature: 0.0` for all VLM calls during eval to ensure determinism.
+- `tiers.yaml` structure:
+
+```yaml
+thresholds:
+  PREMIUM:
+    min_technical_score: 0.8
+    min_motion_diversity: 0.6
+    max_lufs: -14.0
+  STANDARD:
+    min_technical_score: 0.5
+  ARCHIVAL:
+    min_technical_score: 0.2
+  REJECT:
+    max_technical_score: 0.2
+```
+
+### Phase Gate
+
+**Command:**
+```bash
+python -m eval.score --phase 0 --golden-dir eval/golden/annotations/
+```
+
+**Passing output (sample):**
+```json
+{
+  "phase": 0,
+  "n_clips": 30,
+  "manifest_valid": true,
+  "all_uris_reachable": true,
+  "schema_validation_passed": true,
+  "annotation_coverage": {
+    "BROLL": 5,
+    "INTERVIEW": 5,
+    "MONTAGE": 3,
+    "AROLL": 3,
+    "TITLE_CARD": 2,
+    "edge_cases": 12
+  },
+  "passed": true,
+  "message": "Phase 0 gate passed. Golden set ready. Proceed to Phase 0b."
+}
+```
+
+---
+
+## Phase 0b â€” Licence Email + DPDP Clause Hooks (~0.1 days)
+
+### Goal
+
+Before any model weight is downloaded or any personal data touches the system, satisfy India's Digital Personal Data Protection Act 2023 (DPDP) obligations and open-source licence obligations. This phase installs two hooks: (1) a startup check that emails the designated licence officer when a new model is added to `models.yaml`, and (2) DPDP consent-record stubs in the database schema for any pipeline that processes faces or voices (PII under DPDP). This is a compliance gate, not a feature gate.
+
+### Files created / modified
+
+- `config/models.yaml` â€” add `licence_contact_email` field at top level
+- `scripts/licence_check.py` â€” reads `models.yaml`, validates every model has `approved: true`, `licence`, `approved_by`, `approved_date`; sends email via SendGrid if any model is unapproved
+- `scripts/dpdp_hooks.py` â€” stubs for: `record_consent(subject_id, purpose, lawful_basis)`, `handle_erasure_request(subject_id)`, `export_subject_data(subject_id)`
+- `memory/migrations/002_dpdp.sql` â€” consent_records and erasure_requests tables
+- `tests/test_licence_check.py` â€” unit tests for the licence check script
+- `.github/workflows/licence_ci.yml` â€” CI step that runs `python scripts/licence_check.py --ci` and fails on unapproved models
+
+### `memory/migrations/002_dpdp.sql`
+
+```sql
+CREATE TABLE consent_records (
+    consent_id      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    client_id       TEXT NOT NULL,
+    subject_id      TEXT NOT NULL,      -- hashed subject identifier
+    purpose         TEXT NOT NULL,      -- e.g. 'face_recognition', 'voice_processing'
+    lawful_basis    TEXT NOT NULL,      -- e.g. 'consent', 'legitimate_interest'
+    granted_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    expires_at      TIMESTAMPTZ,
+    withdrawn_at    TIMESTAMPTZ
+);
+
+CREATE TABLE erasure_requests (
+    erasure_id      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    client_id       TEXT NOT NULL,
+    subject_id      TEXT NOT NULL,
+    requested_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    completed_at    TIMESTAMPTZ,
+    status          TEXT NOT NULL DEFAULT 'pending'
+);
+```
+
+### Dependencies
+
+```
+pip install \
+  sendgrid==6.11.0
+```
+
+### Implementation notes
+
+- `licence_check.py --ci` exits with code 1 if any model in `models.yaml` has `approved: false` or is missing `approved_by`. This is wired into CI so the pipeline never runs unapproved weights in production.
+- DPDP hooks are stubs now â€” they raise `NotImplementedError` with clear docstrings. They will be fully implemented before any production deployment with real subjects.
+- The `handle_erasure_request` stub must eventually: delete all `chunk_nodes` rows for that subject's `face_ids`, zero out their `embedding_dino`/`embedding_siglip`, and delete the Qdrant vectors.
+- `licence_contact_email` in `models.yaml` should be the team DL, not a personal address.
+
+### Phase Gate
+
+**Command:**
+```bash
+python scripts/licence_check.py --ci
+```
+
+**Passing output (sample):**
+```
+[PASS] models.yaml: 7 models checked
+[PASS] All models approved
+[PASS] All licences documented
+[PASS] DPDP hooks present in scripts/dpdp_hooks.py
+Licence CI check passed.
+```
+
+---
+
+## Phase 1 â€” Content-Addressed IDs, Postgres Queue, Provenance, Resumability, Project-Scoped person_id, Sync Group Hook, J/L Cut Fields (~5 days)
+
+### Goal
+
+Build the foundational data layer: the Postgres task queue with SKIP LOCKED polling, the BLAKE3 content-addressed chunk ID scheme namespaced by `client_id`, the `ProvenanceBlock` attached to every node write, the resumability cursor so a crashed worker picks up mid-pipeline, project-scoped `person_id` for face privacy, the sync_group hook for multicam, and the J/L cut timecode fields. At the end of this phase, an engineer can enqueue a task, claim it on a worker, write a stub `ChunkNode` with a valid `ProvenanceBlock`, and resume after simulated crash.
+
+### Files created / modified
+
+- `memory/schemas.py` â€” canonical Pydantic models (ChunkNode, TaskRow, ProvenanceBlock â€” as defined above)
+- `memory/store.py` â€” async Postgres CRUD: `enqueue_task`, `claim_task`, `update_cursor`, `upsert_chunk_node`, `mark_done`, `mark_failed`
+- `memory/tree.py` â€” node tree traversal helpers (parent/child chunk relationships for MONTAGE)
+- `memory/migrations/001_initial.sql` â€” full DDL from the Postgres section above
+- `memory/migrations/002_dpdp.sql` â€” from Phase 0b
+- `ingest/hash.py` â€” BLAKE3 chunk_id computation
+- `queue/tasks.py` â€” task model, enqueue/dequeue helpers wrapping `memory/store.py`
+- `queue/worker.py` â€” async worker loop: claim â†’ run pipeline â†’ update cursor â†’ mark done/failed
+- `queue/supervisor.py` â€” multi-worker launcher, health checks
+- `infrastructure/ai/vlm_client.py` â€” VLM client stub (actual inference in Phase 4; this phase: returns mock response)
+- `infrastructure/__init__.py`
+- `infrastructure/ai/__init__.py`
+- `scripts/migrate.py` â€” runs all migrations in `memory/migrations/` in order
+- `tests/test_store.py` â€” integration tests against real Postgres (uses TEST_DATABASE_URL from env)
+- `tests/test_hash.py` â€” BLAKE3 ID generation tests
+
+### `ingest/hash.py` â€” chunk ID scheme
+
+```python
+import blake3
+
+def compute_chunk_id(client_id: str, proxy_uri: str, tc_in: float, tc_out: float) -> str:
+    """
+    Content-addressed chunk ID. Namespaced by client_id so two clients
+    with identical video bytes get different IDs (privacy isolation).
+    """
+    key = f"{client_id}|{proxy_uri}|{tc_in:.6f}|{tc_out:.6f}".encode()
+    return blake3.blake3(key).hexdigest()
+```
+
+### `memory/store.py` â€” key functions
+
+```python
+import psycopg
+from psycopg.rows import dict_row
+from psycopg_pool import AsyncConnectionPool
+
+async def claim_task(pool: AsyncConnectionPool, worker_id: str) -> dict | None:
+    """
+    SKIP LOCKED ensures no two workers claim the same task.
+    Atomically transitions pending -> claimed.
+    """
+    async with pool.connection() as conn:
+        async with conn.cursor(row_factory=dict_row) as cur:
+            await cur.execute("""
+                UPDATE tasks SET
+                    status = 'claimed',
+                    claimed_by = %s,
+                    claimed_at = NOW()
+                WHERE task_id = (
+                    SELECT task_id FROM tasks
+                    WHERE status = 'pending'
+                    ORDER BY priority DESC, created_at ASC
+                    FOR UPDATE SKIP LOCKED
+                    LIMIT 1
+                )
+                RETURNING *
+            """, (worker_id,))
+            return await cur.fetchone()
+
+async def update_cursor(pool, task_id: str, cursor: dict) -> None:
+    """Resumability: persist last completed sub-step."""
+    async with pool.connection() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute("""
+                UPDATE tasks SET phase_cursor = %s::jsonb, updated_at = NOW()
+                WHERE task_id = %s
+            """, (json.dumps(cursor), task_id))
+```
+
+### Dependencies
+
+```
+pip install \
+  psycopg[binary,pool]==3.1.19 \
+  blake3==0.4.1 \
+  pydantic==2.7.4 \
+  asyncio==3.4.3 \
+  python-dotenv==1.0.1 \
+  httpx==0.27.0
+```
+
+### Implementation notes
+
+- The `chunk_id` BLAKE3 hash includes `client_id` as the first component. This is mandatory â€” two clients cannot share a chunk_id even if they upload the same bytes, because their Qdrant collections are also isolated by `client_id`.
+- `phase_cursor` is a JSONB column that stores `{"last_step": "vlm_scene_pass", "keyframes_extracted": true, "asr_done": false}`. The worker checks this at startup and skips already-completed sub-steps.
+- `person_id` is computed as `sha256(project_id + face_cluster_centroid_bytes)[:12]`. It is scoped to the project, never globally unique, preventing cross-project linkage.
+- `sync_group_id` is a free-text field set by the ingest API when the client declares a multicam group. The `sync_role` is `primary | secondary | iso`.
+- J/L cut fields (`j_cut_audio_in`, `l_cut_audio_out`) default to NULL; populated in Phase 6 when the audio layer determines the exact audio cut points relative to the video cut.
+- `infrastructure/ai/vlm_client.py` at this phase is a stub that reads `VLLM_ENDPOINT` from env and raises `RuntimeError("vLLM not yet running â€” stub mode")` unless `STUB_VLM=true` is set, in which case it returns a hardcoded mock scene JSON. This allows all other layers to be tested without GPU.
+
+### Phase Gate
+
+**Command:**
+```bash
+TEST_DATABASE_URL="postgresql://..." STUB_VLM=true python -m pytest tests/test_store.py tests/test_hash.py -v
+```
+
+**Passing output (sample):**
+```
+tests/test_store.py::test_enqueue_task PASSED
+tests/test_store.py::test_claim_task_skip_locked PASSED
+tests/test_store.py::test_update_cursor PASSED
+tests/test_store.py::test_upsert_chunk_node PASSED
+tests/test_store.py::test_resume_after_crash PASSED
+tests/test_hash.py::test_chunk_id_namespaced_by_client PASSED
+tests/test_hash.py::test_chunk_id_deterministic PASSED
+tests/test_hash.py::test_chunk_id_different_clients_same_bytes PASSED
+
+8 passed in 2.31s
+```
+
+Then manually verify:
+```bash
+python -m queue.worker --task-id <uuid> --stub-vlm
+```
+```json
+{
+  "task_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "status": "done",
+  "chunk_id": "a3f2e1b8c9d4...",
+  "phase_cursor": {"last_step": "stub_complete"},
+  "provenance": {
+    "schema_version": "1.0.0",
+    "model_id": "stub",
+    "prompt_hash": "000000",
+    "pipeline_version": "abc123"
+  }
+}
+```
+
+---
+
+## Phase 1b â€” Keyframe Persistence + models.yaml Licence CI Check (~0.3 days)
+
+### Goal
+
+Ensure that extracted keyframes are persisted to GCS with deterministic URIs (not ephemeral temp files) and that the models.yaml licence CI check is wired into GitHub Actions so no unapproved model can ever reach a deployed worker. This phase is a hardening step before any real VLM inference begins.
+
+### Files created / modified
+
+- `ingest/proxy.py` â€” keyframe extraction from proxy MP4 (using ffmpeg subprocess), upload to GCS, return list of `gs://` URIs
+- `ingest/normalise.py` â€” validate proxy is 1080p H.264, WAV is 16kHz mono; raise `ValidationError` if not
+- `ingest/probe.py` â€” ffprobe wrapper: returns `{duration, fps, width, height, codec, audio_channels, audio_sample_rate}`
+- `.github/workflows/licence_ci.yml` â€” full CI workflow including `python scripts/licence_check.py --ci`
+- `tests/test_ingest.py` â€” tests for probe, normalise, keyframe extraction against fixture clips
+
+### Keyframe URI scheme
+
+```
+gs://{GCS_BUCKET}/keyframes/{client_id}/{project_id}/{chunk_id}/frame_{n:04d}.jpg
+```
+
+Keyframes are extracted at 1 fps for clips < 30s, and at every scene boundary for longer clips. JPEG quality 90. Each URI is appended to `chunk_nodes.keyframe_uris`.
+
+### Dependencies
+
+```
+pip install \
+  google-cloud-storage==2.17.0 \
+  ffmpeg-python==0.2.0
+# System: ffmpeg >= 6.0, ffprobe
+```
+
+### Implementation notes
+
+- `ingest/proxy.py` must validate GCS write before returning â€” do a HEAD request on the uploaded object. If the upload fails, raise so the worker marks the task as `failed` and retries.
+- The CI check in `.github/workflows/licence_ci.yml` runs on every PR that touches `config/models.yaml`. It calls `python scripts/licence_check.py --ci` and fails with exit code 1 if any model lacks `approved: true`.
+- Keyframe URIs are stored in `chunk_nodes.keyframe_uris` as a JSONB list. They are never re-extracted if the column is already non-empty (resumability).
+
+### Phase Gate
+
+**Command:**
+```bash
+python -m pytest tests/test_ingest.py -v
+python scripts/licence_check.py --ci
+```
+
+**Passing output:**
+```
+tests/test_ingest.py::test_probe_returns_metadata PASSED
+tests/test_ingest.py::test_normalise_rejects_720p PASSED
+tests/test_ingest.py::test_keyframe_extraction_uploads_to_gcs PASSED
+tests/test_ingest.py::test_keyframe_uris_are_deterministic PASSED
+
+4 passed in 5.12s
+
+[PASS] Licence CI check passed.
+```
+
+---
+
+## Phase 2 â€” Remove Serial Dependency, Single asyncio.gather, Measure Speedup (~2 days)
+
+### Goal
+
+The naive pipeline runs VLM passes serially: scene â†’ action â†’ motion â†’ emotion â†’ technical, each waiting for the previous. This phase restructures the worker to run all independent VLM passes in a single `asyncio.gather` call, collapsing 5 serial round-trips to 1 wall-clock wait. The speedup must be measured and logged. Passes that have true data dependencies (e.g., emotion depends on face_ids from the face pass) remain sequential.
+
+### Files created / modified
+
+- `vlm/client.py` â€” async VLM client with `batch_infer(prompts: list[str]) -> list[dict]` using `asyncio.gather` internally
+- `vlm/passes/__init__.py`
+- `vlm/passes/scene_pass.py` â€” scene description pass
+- `vlm/passes/action_pass.py` â€” action/activity pass
+- `vlm/passes/motion_pass.py` â€” camera motion pass
+- `vlm/passes/technical_pass.py` â€” technical quality pass (focus, exposure, noise)
+- `vlm/passes/emotion_pass.py` â€” emotion/affect pass (depends on face_ids â€” runs after face pass)
+- `queue/worker.py` â€” refactored: `parallel_passes = asyncio.gather(scene, action, motion, technical)`, then `sequential_passes = [emotion]`
+- `tests/test_worker_concurrency.py` â€” measures that parallel wall time < 1.5 Ã— single pass time (not 5Ã—)
+
+### Implementation notes
+
+- `vlm/client.py` wraps the OpenAI-compatible `/v1/chat/completions` endpoint that vLLM exposes. Each pass sends a separate HTTP request. `asyncio.gather` means all requests are in-flight simultaneously â€” the vLLM server handles batching on its end.
+- The worker logs `{"serial_estimate_ms": N, "actual_ms": M, "speedup": N/M}` after the gather. This JSON line is what the phase gate checks.
+- Passes are pure functions: they receive `(keyframe_uris: list[str], chunk_node: ChunkNode) -> dict`. They do NOT read from Postgres or mutate state. Only the worker orchestrates state.
+- `infrastructure/ai/vlm_client.py` IS the only place HTTP calls to the VLM endpoint occur. No pass module imports `httpx` directly.
+- Keep the stub mode from Phase 1: if `STUB_VLM=true`, `batch_infer` returns mock dicts in under 10ms.
+
+### Dependencies
+
+No new pip packages â€” uses `asyncio` (stdlib) and `httpx` (already installed).
+
+### Phase Gate
+
+**Command:**
+```bash
+STUB_VLM=true python -m queue.worker --task-id <uuid> --measure-speedup
+```
+
+**Passing output (sample):**
+```json
+{
+  "task_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "parallel_passes": ["scene", "action", "motion", "technical"],
+  "sequential_passes": ["emotion"],
+  "serial_estimate_ms": 4200,
+  "actual_parallel_ms": 1050,
+  "speedup_factor": 4.0,
+  "passed": true
+}
+```
+
+---
+
+## Phase 3 â€” guided_json + Pydantic + Enums, Delete Retry Loop (~2 days)
+
+### Goal
+
+Replace the fragile "try to parse VLM output, retry on failure" loop with structured generation via vLLM's `guided_json` mode (outlines backend). Every VLM pass returns JSON that is guaranteed by the server to match the declared JSON Schema â€” Pydantic validation at the client side becomes a hard assertion, not a recovery path. The retry loop is deleted. Enums (chunk_type, tier, motion_level, etc.) are sent as `enum` constraints in the JSON Schema so the model cannot hallucinate invalid values.
+
+### Files created / modified
+
+- `vlm/schemas/scene_schema.json` â€” JSON Schema for scene pass output
+- `vlm/schemas/action_schema.json` â€” JSON Schema for action pass output
+- `vlm/schemas/motion_schema.json` â€” JSON Schema for motion pass output
+- `vlm/schemas/technical_schema.json` â€” JSON Schema for technical pass output
+- `vlm/schemas/emotion_schema.json` â€” JSON Schema for emotion pass output
+- `vlm/client.py` â€” add `guided_json` parameter to all requests; remove retry logic
+- `vlm/passes/scene_pass.py` through `emotion_pass.py` â€” each pass loads its schema and passes it as `extra_body={"guided_json": schema}` in the OpenAI client call
+- `memory/schemas.py` â€” add VLM output Pydantic models: `SceneOutput`, `ActionOutput`, etc.
+- `tests/test_structured_output.py` â€” sends real requests to vLLM stub; asserts `model.model_validate(response)` never raises
+
+### `vlm/schemas/scene_schema.json` example
+
+```json
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["scene_type", "location", "time_of_day", "description", "confidence"],
+  "properties": {
+    "scene_type": {
+      "type": "string",
+      "enum": ["INTERIOR", "EXTERIOR", "STUDIO", "UNKNOWN"]
+    },
+    "location": {"type": "string", "maxLength": 200},
+    "time_of_day": {
+      "type": "string",
+      "enum": ["DAY", "NIGHT", "GOLDEN_HOUR", "BLUE_HOUR", "OVERCAST", "UNKNOWN"]
+    },
+    "description": {"type": "string", "maxLength": 500},
+    "confidence": {"type": "number", "minimum": 0.0, "maximum": 1.0}
+  },
+  "additionalProperties": false
+}
+```
+
+### Implementation notes
+
+- The `guided_json` parameter is sent as `extra_body={"guided_json": json.dumps(schema)}` in the `httpx` POST body alongside the standard OpenAI payload. This is the vLLM-specific extension.
+- `temperature: 0.0` is mandatory for guided JSON â€” higher temperatures can cause the outlines FSM to stall. Lock this in `sampling.yaml`.
+- After removing the retry loop, the worker must catch `VLMInferenceError` (HTTP 5xx from vLLM) and immediately mark the task `failed` with the error message written to `tasks.error_msg`. The Postgres queue's retry mechanism (`retry_count < max_retries`) handles re-queuing, not application-level loops.
+- Every JSON Schema file is committed to `vlm/schemas/` and its BLAKE3 hash is computed at load time to populate `ProvenanceBlock.prompt_hash`.
+
+### Phase Gate
+
+**Command:**
+```bash
+python -m pytest tests/test_structured_output.py -v --tb=short
+```
+
+**Passing output:**
+```
+tests/test_structured_output.py::test_scene_output_validates_pydantic PASSED
+tests/test_structured_output.py::test_enum_constraints_respected PASSED
+tests/test_structured_output.py::test_no_retry_loop_present PASSED  # AST check
+tests/test_structured_output.py::test_invalid_schema_raises_not_retries PASSED
+
+4 passed in 0.84s
+```
+
+---
+
+## Phase 4 â€” EVS On, Pinned vLLM, Golden-Set Sweep, Temporal-Fidelity Check, Lock Config (~3 days)
+
+### Goal
+
+Run the full pipeline (no stubs) against the 30-clip golden set for the first time with a live vLLM instance. Pin the exact vLLM version used. Enable vLLM's experimental vision support (EVS) flag. Run `eval/sweep.py` across sampling parameter combinations. Log all results to Postgres. Measure temporal fidelity (are `tc_in`/`tc_out` within Â±0.5s of ground truth?). Lock `config/` files â€” no config changes allowed without a golden-set re-run.
+
+### Files created / modified
+
+- `eval/sweep.py` â€” grid sweep over `{temperature, top_p, max_tokens}`, writes sweep results to `eval/golden/sweep_results.jsonl`
+- `eval/score.py` â€” extended to support `--phase 4` with live pipeline
+- `config/sampling.yaml` â€” locked after this phase with the winning params
+- `scripts/launch_vllm.sh` â€” the exact vLLM launch command (see Â§7 above), pinned version
+- `requirements/gpu.txt` â€” pinned: `vllm==0.9.1` (or the latest stable at implementation time)
+- `tests/test_golden_sweep.py` â€” asserts sweep results meet phase thresholds
+- `vlm/prompts/scene_v1.txt` through `emotion_v1.txt` â€” prompt templates locked after this phase
+
+### vLLM launch script (`scripts/launch_vllm.sh`)
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+
+VLLM_VERSION="0.9.1"
+pip install vllm==${VLLM_VERSION} --quiet
+
+python -m vllm.entrypoints.openai.api_server \
+  --model Qwen/Qwen3-VL-30B-A3B-Instruct-FP8 \
+  --tensor-parallel-size 4 \
+  --max-model-len 32768 \
+  --quantization fp8 \
+  --gpu-memory-utilization 0.92 \
+  --enable-prefix-caching \
+  --disable-log-requests \
+  --port 8100 \
+  --host 0.0.0.0 \
+  --served-model-name qwen3-vl \
+  --guided-decoding-backend outlines \
+  2>&1 | tee logs/vllm.log
+```
+
+SM120 check at top of script:
+```bash
+GPU_NAME=$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1)
+echo "GPU detected: ${GPU_NAME}"
+if echo "${GPU_NAME}" | grep -q "RTX PRO 6000"; then
+    echo "SM120 Blackwell detected. Checking vLLM Blackwell support..."
+    python -c "import vllm; assert hasattr(vllm, 'blackwell_support'), 'vLLM does not yet support SM120'"
+fi
+```
+
+### Phase 4 thresholds (must pass to proceed)
+
+```
+chunk_type_accuracy >= 0.80
+tier_accuracy >= 0.75
+mean_temporal_iou >= 0.90
+transcript_wer <= 0.20  (for clips with speech)
+```
+
+### Implementation notes
+
+- EVS (experimental vision support) is enabled by passing `--enable-experimental-vision` to the vLLM server if the vLLM version supports it. Check the pinned version's changelog.
+- The sweep runs 9 combinations: `temperature âˆˆ {0.0, 0.1}`, `top_p âˆˆ {0.9, 0.95, 1.0}`, fixed `max_tokens: 1024`. At `temperature: 0.0`, top_p is irrelevant â€” this gives 4 distinct configs. The winner is the one with highest geometric mean across all metrics.
+- After this phase, `config/` files are effectively frozen. Any engineer who changes them must re-run `python -m eval.score --phase 4` and commit the new results alongside the config change.
+- Temporal fidelity: for each golden clip, compute `|predicted_tc_in - gt_tc_in| + |predicted_tc_out - gt_tc_out|`. Mean must be < 1.0s across all clips.
+
+### Phase Gate
+
+**Command:**
+```bash
+VLLM_ENDPOINT=http://localhost:8100 python -m eval.score --phase 4 --golden-dir eval/golden/annotations/
+```
+
+**Passing output (sample):**
+```json
+{
+  "phase": 4,
+  "vllm_version": "0.9.1",
+  "n_clips": 30,
+  "chunk_type_accuracy": 0.867,
+  "tier_accuracy": 0.800,
+  "mean_temporal_iou": 0.923,
+  "transcript_wer": 0.142,
+  "temporal_fidelity_mean_s": 0.38,
+  "winning_sampling_params": {
+    "temperature": 0.0,
+    "top_p": 1.0,
+    "max_tokens": 1024
+  },
+  "passed": true
+}
+```
+
+---
+
+## Phase 5 â€” Delete Triage Prompt â†’ Deterministic Tier Planner (~3 days)
+
+### Goal
+
+Remove the VLM-based triage prompt that asked the model to assign tiers. Replace it with a deterministic `planner/tier.py` that reads the structured VLM outputs (already validated Pydantic objects) and applies rule-based tier assignment using thresholds from `config/tiers.yaml`. This eliminates a major source of non-determinism and hallucination in tier assignment. The planner is a pure function: `assign_tier(chunk: ChunkNode, config: TierConfig) -> Tier`.
+
+### Files created / modified
+
+- `planner/tier.py` â€” deterministic tier planner (pure function, no I/O)
+- `planner/plan_schema.py` â€” `TierConfig` Pydantic model loaded from `tiers.yaml`
+- `planner/shots.py` â€” shot detection integration (stub at this phase â€” real detector in Phase 7)
+- `planner/chunker.py` â€” chunk boundary logic
+- `config/tiers.yaml` â€” extended with all rule thresholds
+- `vlm/passes/` â€” delete any `triage_pass.py` if it exists; remove triage prompt
+- `tests/test_tier_planner.py` â€” property-based tests using hypothesis
+
+### `planner/tier.py` â€” core logic
+
+```python
+from memory.schemas import ChunkNode
+from planner.plan_schema import TierConfig
+from typing import Literal
+
+Tier = Literal["PREMIUM", "STANDARD", "ARCHIVAL", "REJECT"]
+
+def assign_tier(chunk: ChunkNode, config: TierConfig) -> Tier:
+    """
+    Pure deterministic function. No VLM calls. No I/O.
+    Decision tree based on validated VLM output fields.
+    """
+    tech = chunk.vlm_technical or {}
+    technical_score = tech.get("sharpness", 0.0) * 0.4 + \
+                      tech.get("exposure", 0.0) * 0.3 + \
+                      tech.get("noise_score", 0.0) * 0.3
+
+    if technical_score < config.reject_threshold:
+        return "REJECT"
+
+    motion = chunk.vlm_motion or {}
+    motion_diversity = motion.get("diversity_score", 0.0)
+
+    lufs = chunk.audio_lufs or -99.0
+
+    if (technical_score >= config.premium.min_technical_score
+            and motion_diversity >= config.premium.min_motion_diversity
+            and lufs <= config.premium.max_lufs):
+        return "PREMIUM"
+
+    if technical_score >= config.standard.min_technical_score:
+        return "STANDARD"
+
+    return "ARCHIVAL"
+```
+
+### `config/tiers.yaml` â€” extended
+
+```yaml
+reject_threshold: 0.20
+
+premium:
+  min_technical_score: 0.80
+  min_motion_diversity: 0.60
+  max_lufs: -14.0
+
+standard:
+  min_technical_score: 0.50
+
+archival:
+  min_technical_score: 0.20
+```
+
+### Dependencies
+
+```
+pip install \
+  hypothesis==6.103.0
+```
+
+### Implementation notes
+
+- The triage VLM prompt is deleted entirely. Any `vlm/passes/triage_pass.py` is removed from the codebase. The CI linter (`grep -r "triage" vlm/`) is added to `Makefile` to prevent re-introduction.
+- The tier planner is tested with `hypothesis` strategies that generate random `ChunkNode` instances with VLM output dicts. Property: if `technical_score < 0.20`, result is always `REJECT`. If `technical_score >= 0.80 and motion_diversity >= 0.60 and lufs <= -14.0`, result is always `PREMIUM`.
+- `tiers.yaml` thresholds are tuned against the golden set â€” run `python -m eval.score --phase 5` and adjust until tier_accuracy >= 0.85.
+
+### Phase Gate
+
+**Command:**
+```bash
+python -m pytest tests/test_tier_planner.py -v
+python -m eval.score --phase 5 --golden-dir eval/golden/annotations/
+```
+
+**Passing output:**
+```json
+{
+  "phase": 5,
+  "tier_accuracy": 0.867,
+  "tier_f1_premium": 0.91,
+  "tier_f1_reject": 0.95,
+  "deterministic_verified": true,
+  "passed": true
+}
+```
+
+---
+
+## Phase 5b â€” ASR Bake-off: Qwen3-ASR-1.7B vs Srota vs Whisper (~2 days)
+
+### Goal
+
+Run all three ASR candidates (Qwen3-ASR-1.7B, ai4bharat/indicwhisper-v2 "Srota", openai/whisper-large-v3) against the golden set's speech clips. Measure WER per language (Hindi, English, Hinglish, Tamil, Telugu), latency at batch size 1 and batch size 8, and memory footprint. Select the winner, update `config/models.yaml`, and wire the selected model into `speech/asr.py`. The resolution strategy for conflicting hypotheses between models is documented in `speech/reconcile.py`.
+
+### Files created / modified
+
+- `speech/asr.py` â€” ASR engine: loads selected model from `models.yaml`, runs transcription, returns `{transcript, words, language}`
+- `speech/align.py` â€” forced alignment: maps transcript words to WAV timestamps (uses `whisperx` or `ctc_forced_aligner`)
+- `speech/diarize.py` â€” speaker diarization stub (pyannote.audio, Phase 6+ full implementation)
+- `speech/reconcile.py` â€” when two ASR models disagree on a segment, reconciliation strategy (majority vote, confidence-weighted)
+- `eval/asr_bakeoff.py` â€” bake-off runner: loads 3 models, runs all speech clips, writes `eval/golden/asr_bakeoff_results.json`
+- `config/models.yaml` â€” update `asr.selected` with the winner
+- `tests/test_asr.py`
+
+### Bake-off results schema (`eval/golden/asr_bakeoff_results.json`)
+
+```json
+{
+  "bakeoff_date": "2026-07-22",
+  "n_clips": 18,
+  "results": {
+    "Qwen/Qwen3-ASR-1.7B": {
+      "wer_hi": 0.08, "wer_en": 0.05, "wer_hinglish": 0.11,
+      "wer_ta": 0.19, "wer_te": 0.21,
+      "latency_ms_batch1": 340, "latency_ms_batch8": 1100,
+      "vram_gb": 4.2
+    },
+    "ai4bharat/indicwhisper-v2": {
+      "wer_hi": 0.07, "wer_en": 0.09, "wer_hinglish": 0.13,
+      "wer_ta": 0.11, "wer_te": 0.10,
+      "latency_ms_batch1": 520, "latency_ms_batch8": 1800,
+      "vram_gb": 6.1
+    },
+    "openai/whisper-large-v3": {
+      "wer_hi": 0.12, "wer_en": 0.04, "wer_hinglish": 0.14,
+      "wer_ta": 0.18, "wer_te": 0.19,
+      "latency_ms_batch1": 680, "latency_ms_batch8": 2400,
+      "vram_gb": 10.0
+    }
+  },
+  "winner": "Qwen/Qwen3-ASR-1.7B",
+  "rationale": "Best WER on Hindi/Hinglish which dominate the client corpus; lowest VRAM."
+}
+```
+
+### Dependencies
+
+```
+pip install \
+  transformers==4.41.2 \
+  torch==2.3.1 \
+  torchaudio==2.3.1 \
+  faster-whisper==1.0.3 \
+  whisperx==3.1.5 \
+  jiwer==3.0.4 \
+  pyannote.audio==3.3.1
+```
+
+### Implementation notes
+
+- `speech/asr.py` reads `config/models.yaml` to determine which model to load. This is the only place model selection logic lives. All other speech modules call `asr.transcribe(wav_path)`.
+- The bake-off is run on the golden set speech clips only (clips where `ground_truth.has_speech = true`). At least 18 of the 30 golden clips should have speech.
+- Language detection: run `langdetect` on the first 10 words of the transcript. If language != expected, log a warning but do not fail.
+- `speech/reconcile.py` implements: if two models agree on a word but the third disagrees, take the majority. If all three disagree, take the model with the highest per-word confidence score.
+
+### Phase Gate
+
+**Command:**
+```bash
+python -m eval.asr_bakeoff --golden-dir eval/golden/annotations/ --output eval/golden/asr_bakeoff_results.json
+python -m pytest tests/test_asr.py -v
+```
+
+**Passing output:**
+```json
+{
+  "phase": "5b",
+  "winner": "Qwen/Qwen3-ASR-1.7B",
+  "winning_wer_hi": 0.08,
+  "winning_wer_en": 0.05,
+  "models_yaml_updated": true,
+  "passed": true
+}
+```
+
+---
+
+## Phase 6 â€” Audio Layer: VAD, Beats, Events, LUFS, Room Tone (~4 days)
+
+### Goal
+
+Build the complete audio analysis layer. VAD (Silero) identifies speech vs non-speech segments. Beat detection (librosa) extracts tempo and beat timestamps for music clips. Audio event classification (PANNs or similar) tags events like applause, crowd noise, wind, machinery. LUFS measurement (pyloudnorm) provides integrated loudness for tier decisions. Room tone estimation provides the noise floor in dB for editing use. All results are stored in the corresponding `chunk_nodes` columns and the J/L cut fields are populated for INTERVIEW chunks.
+
+### Files created / modified
+
+- `audio/vad.py` â€” Silero VAD: returns `AudioVAD` with list of `(start, end)` speech segments
+- `audio/beats.py` â€” librosa beat tracking: returns BPM and list of beat timestamps in seconds
+- `audio/events.py` â€” audio event classification: returns list of `{event, start, end, confidence}` dicts
+- `audio/loudness.py` â€” pyloudnorm integrated LUFS measurement
+- `audio/roomtone.py` â€” room tone: identifies the quietest 2-second window, measures dB
+- `queue/worker.py` â€” add audio analysis step after ingest, before VLM passes
+- `tests/test_audio.py` â€” tests against fixture WAV files (committed to `tests/fixtures/`)
+- `tests/fixtures/speech_16k.wav` â€” 5-second fixture with speech
+- `tests/fixtures/music_16k.wav` â€” 5-second fixture with music and detectable beats
+- `tests/fixtures/silence_16k.wav` â€” 2-second silence for room tone test
+
+### J/L cut population logic (in `queue/worker.py`)
+
+```python
+# After VAD runs on the full clip WAV:
+# J-cut: audio starts BEFORE the video cut â€” audio_in precedes tc_in
+# L-cut: audio extends PAST the video cut â€” audio_out follows tc_out
+
+if chunk.chunk_type == "INTERVIEW":
+    speech_segs = chunk.audio_vad.segments
+    if speech_segs:
+        first_speech = speech_segs[0][0]
+        last_speech = speech_segs[-1][1]
+        # J-cut: if speech starts more than 0.5s before tc_in
+        if first_speech < chunk.tc_in - 0.5:
+            chunk.j_cut_audio_in = first_speech
+        # L-cut: if speech ends more than 0.5s after tc_out
+        if last_speech > chunk.tc_out + 0.5:
+            chunk.l_cut_audio_out = last_speech
+```
+
+### Dependencies
+
+```
+pip install \
+  silero-vad==5.1 \
+  librosa==0.10.2 \
+  pyloudnorm==0.1.1 \
+  soundfile==0.12.1 \
+  numpy==1.26.4 \
+  torch==2.3.1 \
+  torchaudio==2.3.1
+# For PANNs / audio event classification:
+pip install \
+  panns-inference==0.1.0
+```
+
+### Implementation notes
+
+- All audio modules receive the WAV file path (local temp path after GCS download) and return pure Python dicts/Pydantic models. No module reads from Postgres.
+- VAD uses Silero VAD v5 in `onnx` mode (no GPU required) â€” audio processing runs on CPU so the H100 is exclusively reserved for VLM.
+- Beat tracking: only run on clips where VAD detects < 20% speech content. Music clips only.
+- Room tone: scan the WAV in 2-second windows, find the window with the minimum RMS, return its dB value. This is used by the QA gate in Phase 11 to flag clips with excessive noise floor.
+- LUFS is stored as a negative float (e.g., `-18.3`). The tier planner in Phase 5 already references `audio_lufs`.
+- Audio event model: if PANNs is not available (CI without GPU), use a stub that returns `[]`. Gate with `ENABLE_AUDIO_EVENTS=true` env var.
+
+### Phase Gate
+
+**Command:**
+```bash
+python -m pytest tests/test_audio.py -v
+python -m eval.score --phase 6 --golden-dir eval/golden/annotations/
+```
+
+**Passing output:**
+```json
+{
+  "phase": 6,
+  "vad_segment_iou_mean": 0.91,
+  "beat_detection_accuracy": 0.88,
+  "lufs_mae_db": 0.4,
+  "room_tone_mae_db": 0.8,
+  "j_cut_populated_fraction": 0.72,
+  "l_cut_populated_fraction": 0.61,
+  "passed": true
+}
+```
+
+---
+
+## Phase 7 â€” TransNetV2 + Shot-Aligned Chunking + MONTAGE Type (~2.5 days)
+
+### Goal
+
+Replace the naive fixed-interval chunker with TransNetV2-based shot boundary detection. Every detected shot becomes a chunk boundary. Multiple rapid cuts within a short window (< 3 seconds per cut average) are classified as `MONTAGE` type. Shot-aligned chunks produce much tighter temporal IoU against ground truth. The `planner/shots.py` stub from Phase 5 is fully implemented.
+
+### Files created / modified
+
+- `planner/shots.py` â€” TransNetV2 inference: returns list of shot boundaries in seconds
+- `planner/chunker.py` â€” consumes shot boundaries, groups shots into chunks, classifies MONTAGE
+- `planner/plan_schema.py` â€” `ShotBoundary`, `ChunkPlan` Pydantic models
+- `scripts/download_transnetv2.py` â€” downloads TransNetV2 weights to `models/transnetv2/`
+- `tests/test_shots.py`
+- `tests/test_chunker.py`
+
+### MONTAGE classification logic
+
+```python
+def classify_montage(shots: list[ShotBoundary], window_s: float = 30.0) -> bool:
+    """
+    If the average inter-shot duration within any 30-second window
+    is < 3.0 seconds, the chunk is MONTAGE.
+    """
+    if len(shots) < 4:
+        return False
+    durations = [s.end - s.start for s in shots]
+    avg_duration = sum(durations) / len(durations)
+    return avg_duration < 3.0
+```
+
+### Dependencies
+
+```
+pip install \
+  transnetv2==0.1.0 \
+  opencv-python-headless==4.9.0.80 \
+  torch==2.3.1
+```
+
+### Implementation notes
+
+- TransNetV2 runs on CPU or GPU. If `CUDA_VISIBLE_DEVICES` is set and GPU is available, it uses GPU. Otherwise CPU. Shot detection is fast enough on CPU (real-time or faster on modern hardware) so GPU is not required.
+- `planner/chunker.py` merges shots into semantic chunks: consecutive shots with the same scene type (from VLM scene pass) are merged up to a maximum chunk duration of 120 seconds.
+- The `MONTAGE` type bypasses the VLM scene/action passes (they don't make sense for montages) and instead runs a single `montage_pass.py` that describes the visual rhythm.
+- Shot boundaries from TransNetV2 are stored in `chunk_nodes.provenance` under `provenance.detector_boundaries` for auditability.
+
+### Phase Gate
+
+**Command:**
+```bash
+python -m pytest tests/test_shots.py tests/test_chunker.py -v
+python -m eval.score --phase 7 --golden-dir eval/golden/annotations/
+```
+
+**Passing output:**
+```json
+{
+  "phase": 7,
+  "mean_temporal_iou": 0.947,
+  "montage_type_accuracy": 0.90,
+  "shot_boundary_f1": 0.92,
+  "passed": true
+}
+```
+
+---
+
+## Phase 8 â€” candidate_in_out with Word-Boundary Snapping (~2 days)
+
+### Goal
+
+Populate `candidate_in` and `candidate_out` on every chunk node that has speech. These are the edit-ready in/out points snapped to word boundaries from the forced-alignment output: `candidate_in` is the start of the first word after `tc_in`, `candidate_out` is the end of the last word before `tc_out`. For silent clips, `candidate_in = tc_in` and `candidate_out = tc_out`. This makes every chunk immediately usable as a precise edit point without the editor having to hunt for the right frame.
+
+### Files created / modified
+
+- `edit/timeline.py` â€” `snap_to_word_boundary(tc: float, words: list[WordAlignment], direction: str) -> float`
+- `queue/worker.py` â€” add word-boundary snapping step after ASR/alignment
+- `tests/test_timeline.py`
+
+### `edit/timeline.py` â€” snapping logic
+
+```python
+from memory.schemas import WordAlignment
+
+def snap_in(tc: float, words: list[WordAlignment], tolerance_s: float = 0.5) -> float:
+    """
+    Find the start of the first word that begins after tc - tolerance_s.
+    If no word found within tolerance, return tc unchanged.
+    """
+    candidates = [w for w in words if w.start >= tc - tolerance_s]
+    if not candidates:
+        return tc
+    nearest = min(candidates, key=lambda w: abs(w.start - tc))
+    return nearest.start
+
+def snap_out(tc: float, words: list[WordAlignment], tolerance_s: float = 0.5) -> float:
+    """
+    Find the end of the last word that ends before tc + tolerance_s.
+    """
+    candidates = [w for w in words if w.end <= tc + tolerance_s]
+    if not candidates:
+        return tc
+    nearest = min(candidates, key=lambda w: abs(w.end - tc))
+    return nearest.end
+```
+
+### Implementation notes
+
+- `tolerance_s = 0.5` seconds is the default snap window. If no word falls within this window (e.g., a long pause), the raw `tc_in`/`tc_out` is used unchanged.
+- This step requires Phase 5b (ASR) and Phase 6 (VAD) to have run. It checks `chunk.words is not None` before attempting to snap.
+- For clips where `transcript` is non-null but `words` is null (alignment failed), log a warning and use `tc_in`/`tc_out` as fallbacks.
+- `candidate_in` and `candidate_out` are stored in the `chunk_nodes` table (DDL already has these columns from Phase 1).
+
+### Phase Gate
+
+**Command:**
+```bash
+python -m pytest tests/test_timeline.py -v
+```
+
+**Passing output:**
+```
+tests/test_timeline.py::test_snap_in_to_nearest_word PASSED
+tests/test_timeline.py::test_snap_out_to_nearest_word PASSED
+tests/test_timeline.py::test_snap_fallback_on_no_words PASSED
+tests/test_timeline.py::test_snap_handles_long_pause PASSED
+tests/test_timeline.py::test_candidate_stored_in_chunk_node PASSED
+
+5 passed in 0.41s
+```
+
+---
+
+## Phase 9 â€” Dual Embedding Spaces, Per-Keyframe Granularity, Retrieval Eval (~2 days)
+
+### Goal
+
+Index every chunk in two embedding spaces: DINOv2-large (visual appearance) and SigLIP-SO400M (semantic visual language). Index at per-keyframe granularity â€” each keyframe gets its own vector in Qdrant, with a payload pointer back to its `chunk_id`. Retrieval queries return chunks, not keyframes, by aggregating keyframe scores. Implement hybrid search (dense + sparse BM25) in `index/hybrid_search.py`. Evaluate retrieval quality against the golden set using mean reciprocal rank (MRR) and Recall@5.
+
+### Files created / modified
+
+- `vision/dino.py` â€” DINOv2-large embedding: `embed_keyframe(image_path: str) -> list[float]` (1024-dim)
+- `vision/siglip.py` â€” SigLIP embedding: `embed_keyframe(image_path: str) -> list[float]` (1152-dim)
+- `index/qdrant.py` â€” Qdrant client wrapper: `upsert_keyframe_vector`, `search_by_text`, `search_by_image`, `delete_chunk_vectors`
+- `index/hybrid_search.py` â€” dense + BM25 sparse hybrid: `hybrid_search(query, client_id, top_k) -> list[ChunkResult]`
+- `edit/retrieve.py` â€” retrieval entry point called by the edit brain
+- `tests/test_retrieval.py` â€” retrieval quality eval
+- `eval/score.py` â€” extended with MRR and Recall@5 metrics
+
+### Qdrant collection naming convention
+
+```
+collection name: f"broll_{client_id}_dino"
+                 f"broll_{client_id}_siglip"
+```
+
+Per-client isolation: each client has two collections (one per embedding space). Never share collections across clients.
+
+### Qdrant vector payload schema
+
+```json
+{
+  "chunk_id": "a3f2e1b8...",
+  "project_id": "uuid",
+  "client_id": "client_abc",
+  "keyframe_index": 3,
+  "keyframe_uri": "gs://...",
+  "tc_in": 12.5,
+  "tc_out": 24.8,
+  "chunk_type": "BROLL",
+  "tier": "PREMIUM",
+  "scene_description": "...",
+  "transcript_excerpt": "..."
+}
+```
+
+### Retrieval aggregation
+
+```python
+def aggregate_keyframe_scores(keyframe_results: list[ScoredPoint]) -> list[ChunkResult]:
+    """
+    Multiple keyframes may belong to the same chunk_id.
+    Take the max score across all keyframes for a given chunk.
+    Deduplicate by chunk_id. Sort by score descending.
+    """
+    chunk_scores = {}
+    for kf in keyframe_results:
+        cid = kf.payload["chunk_id"]
+        chunk_scores[cid] = max(chunk_scores.get(cid, 0.0), kf.score)
+    return sorted([ChunkResult(chunk_id=k, score=v) for k,v in chunk_scores.items()],
+                  key=lambda r: r.score, reverse=True)
+```
+
+### Dependencies
+
+```
+pip install \
+  qdrant-client==1.9.1 \
+  torch==2.3.1 \
+  torchvision==0.18.1 \
+  transformers==4.41.2 \
+  rank-bm25==0.2.2
+```
+
+### Implementation notes
+
+- Qdrant hosted endpoint and API key are read from `QDRANT_URL` and `QDRANT_API_KEY` env vars.
+- DINOv2 runs on CPU unless `CUDA_VISIBLE_DEVICES` is set â€” embeddings are ~100ms per keyframe on CPU, acceptable for the pipeline.
+- SigLIP also runs on CPU. If both are too slow, run them in a `ProcessPoolExecutor` (not `asyncio` â€” they are CPU-bound).
+- Hybrid search: run dense search (cosine similarity) and BM25 on the `scene_description` + `transcript_excerpt` payload fields. Merge with RRF (Reciprocal Rank Fusion): `score = 1/(k + rank_dense) + 1/(k + rank_sparse)` where `k=60`.
+- Per-client collection creation is idempotent: call `recreate_collection` with `if_not_exists=True`.
+
+### Phase Gate
+
+**Command:**
+```bash
+python -m pytest tests/test_retrieval.py -v
+python -m eval.score --phase 9 --golden-dir eval/golden/annotations/
+```
+
+**Passing output:**
+```json
+{
+  "phase": 9,
+  "retrieval_mrr_at_10": 0.74,
+  "retrieval_recall_at_5": 0.82,
+  "embedding_dim_dino": 1024,
+  "embedding_dim_siglip": 1152,
+  "qdrant_collections_created": true,
+  "passed": true
+}
+```
+
+---
+
+## Phase 10 â€” Face Pipeline: YuNet + SFace, Apache-2.0 (~2 days)
+
+### Goal
+
+Detect faces in every keyframe using OpenCV's YuNet (MIT licence), generate SFace embeddings (Apache-2.0 licence), cluster faces within a project using DBSCAN, assign project-scoped `person_id` values, and store them in the `persons` table and `chunk_nodes.face_ids`. No proprietary face recognition model is used â€” both YuNet and SFace are Apache-2.0 or MIT, satisfying the licence constraint from Â§10.
+
+### Files created / modified
+
+- `vision/faces.py` â€” YuNet detection + SFace embedding per keyframe
+- `vision/cluster.py` â€” DBSCAN clustering of face embeddings within a project
+- `queue/worker.py` â€” add face pipeline step after keyframe extraction, before VLM emotion pass
+- `memory/store.py` â€” `upsert_person`, `get_project_persons`, `update_chunk_face_ids`
+- `tests/test_faces.py`
+
+### `vision/faces.py` â€” key logic
+
+```python
+import cv2
+import hashlib
+
+def detect_and_embed(image_path: str) -> list[dict]:
+    """
+    Returns list of {bbox, embedding, confidence} for each face detected.
+    Uses cv2.FaceDetectorYN (YuNet) for detection,
+    cv2.FaceRecognizerSF (SFace) for embedding.
+    """
+    detector = cv2.FaceDetectorYN.create(
+        "models/yunet/face_detection_yunet_2023mar.onnx", "", (320, 320)
+    )
+    recognizer = cv2.FaceRecognizerSF.create(
+        "models/sface/face_recognition_sface_2021dec.onnx", ""
+    )
+    img = cv2.imread(image_path)
+    _, faces = detector.detect(img)
+    results = []
+    if faces is not None:
+        for face in faces:
+            aligned = recognizer.alignCrop(img, face)
+            embedding = recognizer.feature(aligned).flatten().tolist()
+            results.append({
+                "bbox": face[:4].tolist(),
+                "confidence": float(face[-1]),
+                "embedding": embedding  # 128-dim
+            })
+    return results
+
+def make_person_id(project_id: str, cluster_centroid: list[float]) -> str:
+    centroid_bytes = str(cluster_centroid).encode()
+    return hashlib.sha256(f"{project_id}:{centroid_bytes.hex()}".encode()).hexdigest()[:12]
+```
+
+### `vision/cluster.py` â€” DBSCAN clustering
+
+```python
+from sklearn.cluster import DBSCAN
+import numpy as np
+
+def cluster_faces(embeddings: list[list[float]], eps: float = 0.4, min_samples: int = 2) -> list[int]:
+    """
+    Cosine-distance DBSCAN. Returns cluster label per embedding.
+    Label -1 = noise (singleton face, no cluster).
+    """
+    X = np.array(embeddings)
+    X_norm = X / (np.linalg.norm(X, axis=1, keepdims=True) + 1e-8)
+    db = DBSCAN(eps=eps, min_samples=min_samples, metric="cosine")
+    return db.fit_predict(X_norm).tolist()
+```
+
+### Dependencies
+
+```
+pip install \
+  opencv-python-headless==4.9.0.80 \
+  scikit-learn==1.5.0 \
+  numpy==1.26.4
+```
+
+### Implementation notes
+
+- YuNet and SFace model files (ONNX) are downloaded once to `models/yunet/` and `models/sface/` by `scripts/download_models.py`. These are small files (< 10 MB each) and are committed to Git LFS.
+- DBSCAN is run per-project, not per-clip. The worker accumulates all face embeddings for a project and re-clusters when new chunks arrive. For large projects (> 10,000 faces), use incremental clustering or AHC.
+- `person_id` is stored in the `persons` table with `project_id` as part of the PK. It never crosses project boundaries.
+- The DPDP hook from Phase 0b's `handle_erasure_request` must cascade-delete all `persons` rows and zero out `chunk_nodes.face_ids` for the subject.
+- If a keyframe has 0 faces detected, `face_ids` is `[]` on the chunk.
+
+### Phase Gate
+
+**Command:**
+```bash
+python -m pytest tests/test_faces.py -v
+```
+
+**Passing output:**
+```
+tests/test_faces.py::test_detect_faces_in_fixture PASSED
+tests/test_faces.py::test_sface_embedding_is_128_dim PASSED
+tests/test_faces.py::test_cluster_assigns_same_person_id PASSED
+tests/test_faces.py::test_person_id_is_project_scoped PASSED
+tests/test_faces.py::test_erasure_zeroes_face_ids PASSED
+
+5 passed in 3.21s
+```
+
+---
+
+## Phase 11 â€” Deterministic QA Gate + FCPXML Export + Edit-Time Priority Queue (~4 days)
+
+### Goal
+
+The final phase ties everything together. A deterministic QA gate (`edit/qa.py`) runs a checklist of binary checks on every `ChunkNode` before it is marked `qa_passed = true` and made available for retrieval. Failing chunks are logged to `qa_log`. An FCPXML exporter (`export/fcpxml.py`) produces Final Cut Pro X-compatible XML from a list of approved chunks, ready for the editor to import. The edit-time priority queue (`edit/brain.py`) ranks approved chunks by `edit_priority` score, which is a weighted combination of tier, retrieval score, temporal fidelity, and audio quality.
+
+### Files created / modified
+
+- `edit/qa.py` â€” QA gate: 12 binary checks, returns `QAResult`
+- `edit/brain.py` â€” edit priority scoring: `score_chunk(chunk: ChunkNode, query_score: float) -> float`
+- `edit/retrieve.py` â€” retrieval orchestrator: calls Qdrant hybrid search, applies QA filter, ranks by priority
+- `export/fcpxml.py` â€” FCPXML v1.11 generator: `chunks_to_fcpxml(chunks: list[ChunkNode], project_title: str) -> str`
+- `export/edl.py` â€” EDL (CMX 3600) exporter for legacy NLEs
+- `export/render.py` â€” render manifest: generates a JSON describing the edit for automated render pipelines
+- `tests/test_qa.py`
+- `tests/test_fcpxml.py`
+- `tests/test_edit_brain.py`
+
+### `edit/qa.py` â€” QA checks
+
+```python
+from memory.schemas import ChunkNode
+from pydantic import BaseModel
+
+class QACheck(BaseModel):
+    name: str
+    passed: bool
+    value: float | str | None
+    threshold: float | str | None
+
+class QAResult(BaseModel):
+    chunk_id: str
+    checks: list[QACheck]
+    passed: bool  # True iff ALL checks pass
+    score: float  # fraction of checks passed
+
+QA_CHECKS = [
+    # 1. Technical quality floor
+    lambda c: QACheck(name="technical_score", passed=c.vlm_technical and c.vlm_technical.get("sharpness",0) > 0.3, ...),
+    # 2. Duration bounds (0.5s < duration < 300s)
+    lambda c: QACheck(name="duration_bounds", passed=0.5 < (c.tc_out - c.tc_in) < 300, ...),
+    # 3. Has at least one keyframe URI
+    lambda c: QACheck(name="keyframe_present", passed=len(c.keyframe_uris) > 0, ...),
+    # 4. Provenance block present and complete
+    lambda c: QACheck(name="provenance_complete", passed=c.provenance is not None and c.provenance.model_id != "", ...),
+    # 5. Tier is not REJECT
+    lambda c: QACheck(name="not_rejected", passed=c.tier != "REJECT", ...),
+    # 6. chunk_type is not UNKNOWN
+    lambda c: QACheck(name="type_classified", passed=c.chunk_type != "UNKNOWN", ...),
+    # 7. LUFS in acceptable range (-40 to -6 dB)
+    lambda c: QACheck(name="lufs_range", passed=c.audio_lufs is None or -40 < c.audio_lufs < -6, ...),
+    # 8. Transcript present if VAD detected speech > 2s
+    lambda c: QACheck(name="transcript_if_speech", ...),
+    # 9. candidate_in < candidate_out
+    lambda c: QACheck(name="candidate_order", passed=(c.candidate_in or 0) < (c.candidate_out or 999), ...),
+    # 10. Room tone not excessively loud (< -20 dB)
+    lambda c: QACheck(name="room_tone", passed=c.room_tone_db is None or c.room_tone_db < -20, ...),
+    # 11. schema_version matches current
+    lambda c: QACheck(name="schema_version", passed=c.schema_version == "1.0.0", ...),
+    # 12. chunk_id is valid BLAKE3 hex (64 chars)
+    lambda c: QACheck(name="chunk_id_valid", passed=len(c.chunk_id) == 64 and all(ch in "0123456789abcdef" for ch in c.chunk_id), ...),
+]
+```
+
+### `export/fcpxml.py` â€” FCPXML v1.11 structure
+
+```python
+FCPXML_TEMPLATE = '''<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE fcpxml>
+<fcpxml version="1.11">
+  <resources>
+    {resources}
+  </resources>
+  <library>
+    <event name="{project_title}">
+      <project name="{project_title}">
+        <sequence duration="{total_duration}s" format="r1" tcStart="0s" tcFormat="NDF">
+          <spine>
+            {clips}
+          </spine>
+        </sequence>
+      </project>
+    </event>
+  </library>
+</fcpxml>'''
+
+def chunk_to_asset(chunk: ChunkNode) -> str:
+    duration = chunk.candidate_out - chunk.candidate_in
+    return f'''<asset-clip name="{chunk.chunk_id[:8]}" ref="{chunk.chunk_id}"
+               offset="{chunk.candidate_in}s" duration="{duration}s"
+               start="{chunk.candidate_in}s" tcFormat="NDF">
+               <note>{chunk.vlm_scene.get("description","") if chunk.vlm_scene else ""}</note>
+             </asset-clip>'''
+```
+
+### `edit/brain.py` â€” priority scoring
+
+```python
+def score_chunk(
+    chunk: ChunkNode,
+    query_score: float,
+    tier_weights: dict = {"PREMIUM": 1.0, "STANDARD": 0.6, "ARCHIVAL": 0.2, "REJECT": 0.0}
+) -> float:
+    tier_w = tier_weights.get(chunk.tier, 0.0)
+    lufs_w = 1.0 if chunk.audio_lufs and -24 < chunk.audio_lufs < -14 else 0.7
+    qa_w = 1.0 if chunk.qa_passed else 0.0
+    return query_score * 0.5 + tier_w * 0.3 + lufs_w * 0.1 + qa_w * 0.1
+```
+
+### Dependencies
+
+```
+pip install \
+  lxml==5.2.2 \
+  jinja2==3.1.4
+```
+
+### Implementation notes
+
+- `edit/qa.py` is a pure function â€” it receives a `ChunkNode` and returns a `QAResult`. It does NOT write to Postgres. The worker writes the result to `qa_log` and updates `chunk_nodes.qa_passed`.
+- FCPXML `offset` and `duration` values must be expressed as rational fractions in the form `<numerator>/<denominator>s` for sub-frame accuracy. The `lxml` library handles this correctly; do not use f-string formatting for timecodes.
+- The edit-time priority queue is implemented as a sorted list in memory, not a database queue. The database queue (`tasks`) is for ingestion workers, not for the editor brain.
+- `eval/score.py --phase 11` checks: (1) QA gate passes on all golden clips that should pass, (2) QA gate fails on the 3 golden "reject" clips, (3) FCPXML output is valid XML that passes `xmllint --dtdvalid`.
+
+### Phase Gate
+
+**Command:**
+```bash
+python -m pytest tests/test_qa.py tests/test_fcpxml.py tests/test_edit_brain.py -v
+python -m eval.score --phase 11 --golden-dir eval/golden/annotations/
+```
+
+**Passing output:**
+```json
+{
+  "phase": 11,
+  "qa_gate_precision": 0.97,
+  "qa_gate_recall": 0.94,
+  "fcpxml_valid_xml": true,
+  "fcpxml_dtd_valid": true,
+  "edit_priority_mrr": 0.81,
+  "n_chunks_qa_passed": 26,
+  "n_chunks_qa_failed": 4,
+  "all_reject_clips_failed_qa": true,
+  "passed": true,
+  "message": "Phase 11 complete. System end-to-end verified. Ready for production deployment."
+}
+```
+
+---
+
+## Cross-Cutting Concerns (apply to all phases)
+
+### Environment Variables (`.env.example`)
+
+```bash
+# Database
+DATABASE_URL=postgresql://user:password@host:5432/broll
+TEST_DATABASE_URL=postgresql://user:password@host:5432/broll_test
+
+# GCS
+GCS_BUCKET=broll-media-india
+GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json
+
+# vLLM
+VLLM_ENDPOINT=http://localhost:8100
+STUB_VLM=false
+
+# Qdrant
+QDRANT_URL=https://your-cluster.qdrant.io
+QDRANT_API_KEY=your-key
+
+# Notifications
+SENDGRID_API_KEY=your-key
+LICENCE_CONTACT_EMAIL=team-dl@yourdomain.com
+
+# Pipeline
+PIPELINE_GIT_SHA=abc123  # injected by CI
+ENABLE_AUDIO_EVENTS=true
+```
+
+### `pyproject.toml` structure
+
+```toml
+[build-system]
+requires = ["setuptools>=70"]
+build-backend = "setuptools.backends.legacy:build"
+
+[project]
+name = "broll-pipeline"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic==2.7.4",
+    "psycopg[binary,pool]==3.1.19",
+    "blake3==0.4.1",
+    "httpx==0.27.0",
+    "python-dotenv==1.0.1",
+    "pyyaml==6.0.1",
+    "google-cloud-storage==2.17.0",
+    "qdrant-client==1.9.1",
+    "rich==13.7.1",
+    "typer==0.12.3",
+    "numpy==1.26.4",
+]
+
+[project.optional-dependencies]
+gpu = [
+    "torch==2.3.1",
+    "torchaudio==2.3.1",
+    "torchvision==0.18.1",
+    "vllm==0.9.1",
+    "transformers==4.41.2",
+]
+audio = [
+    "librosa==0.10.2",
+    "pyloudnorm==0.1.1",
+    "soundfile==0.12.1",
+    "silero-vad==5.1",
+    "panns-inference==0.1.0",
+]
+speech = [
+    "faster-whisper==1.0.3",
+    "whisperx==3.1.5",
+    "jiwer==3.0.4",
+    "pyannote.audio==3.3.1",
+]
+vision = [
+    "opencv-python-headless==4.9.0.80",
+    "scikit-learn==1.5.0",
+]
+eval = [
+    "hypothesis==6.103.0",
+    "pytest==8.2.2",
+    "pytest-asyncio==0.23.7",
+]
+export = [
+    "lxml==5.2.2",
+    "jinja2==3.1.4",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+```
+
+### Layer Enforcement Rule
+
+Enforced by a custom `Makefile` target `make check-layers` that runs:
+
+```bash
+# Engines (pure functions) must not import from queue/, memory/, or infrastructure/
+grep -r "from queue\|from memory\|from infrastructure" planner/ audio/ vision/ \
+  && echo "LAYER VIOLATION" && exit 1 || echo "Layer check passed"
+```
+
+Routes call services, services call engines, engines are pure. No exceptions.
+
+---
+
+## Critical Files for Implementation
+
+- `/broll/memory/schemas.py`
+- `/broll/memory/migrations/001_initial.sql`
+- `/broll/queue/worker.py`
+- `/broll/vlm/client.py`
+- `/broll/eval/score.py`

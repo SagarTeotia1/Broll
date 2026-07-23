@@ -1,0 +1,31 @@
+{
+  "clip_id": "clip_010",
+  "gcs_proxy_uri": "gs://broll-golden/clips/clip_010_proxy.mp4",
+  "gcs_wav_uri": "gs://broll-golden/clips/clip_010.wav",
+  "duration_seconds": 22.1,
+  "language": "hi",
+  "footage_type": "testimonial",
+  "ground_truth": {
+    "chunk_type": "INTERVIEW",
+    "tier": "STANDARD",
+    "tc_in": 0.0,
+    "tc_out": 22.1,
+    "scene_description": "Student testimonial, young woman seated in college canteen setting, casual interview setup with natural light",
+    "has_speech": true,
+    "transcript": "Jab se maine yeh course join kiya, mujhe lagta hai meri preparation bahut improve hui hai. Pehle mujhe competitive exams se dar lagta tha, ab confidence aaya hai.",
+    "face_count": 1,
+    "motion_level": "low",
+    "technical_quality": "sharp",
+    "audio_event_tags": ["speech", "ambient"],
+    "shot_type": "MEDIUM_CLOSE_UP",
+    "camera_movement": "STATIC",
+    "b_roll_suitable": false,
+    "cut_worthy": true,
+    "candidate_in_ts": 0.5,
+    "candidate_out_ts": 21.6,
+    "word_timestamps_available": true
+  },
+  "annotator": "sagar1teotia@gmail.com",
+  "annotated_at": "2026-07-22T00:00:00Z",
+  "annotation_version": "1.0.0"
+}

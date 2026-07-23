@@ -1,0 +1,33 @@
+{
+  "clip_id": "clip_021",
+  "gcs_proxy_uri": "gs://broll-golden/clips/clip_021_proxy.mp4",
+  "gcs_wav_uri": "gs://broll-golden/clips/clip_021.wav",
+  "duration_seconds": 34.0,
+  "language": "hi",
+  "footage_type": "performance",
+  "is_edge_case": true,
+  "edge_case_type": "pure_music_no_speech",
+  "edge_case_notes": "Full instrumental music throughout, no speech at any point. Tests ASR/VAD robustness against music-only audio.",
+  "ground_truth": {
+    "chunk_type": "BROLL",
+    "tier": "PREMIUM",
+    "tc_in": 0.0,
+    "tc_out": 34.0,
+    "scene_description": "Kathak dance performance on stage, dancer in full costume executing rapid footwork and spins, vibrant stage lighting, full instrumental classical music",
+    "has_speech": false,
+    "transcript": null,
+    "face_count": 1,
+    "motion_level": "high",
+    "technical_quality": "sharp",
+    "audio_event_tags": ["music", "tabla", "sitar", "ghungroo"],
+    "shot_type": "MEDIUM",
+    "camera_movement": "SLOW_PAN",
+    "b_roll_suitable": true,
+    "cut_worthy": true,
+    "candidate_in_ts": 2.0,
+    "candidate_out_ts": 32.0
+  },
+  "annotator": "sagar1teotia@gmail.com",
+  "annotated_at": "2026-07-22T00:00:00Z",
+  "annotation_version": "1.0.0"
+}

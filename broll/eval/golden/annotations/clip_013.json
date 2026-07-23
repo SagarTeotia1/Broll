@@ -1,0 +1,30 @@
+{
+  "clip_id": "clip_013",
+  "gcs_proxy_uri": "gs://broll-golden/clips/clip_013_proxy.mp4",
+  "gcs_wav_uri": "gs://broll-golden/clips/clip_013.wav",
+  "duration_seconds": 45.5,
+  "language": "hi",
+  "footage_type": "festival",
+  "ground_truth": {
+    "chunk_type": "MONTAGE",
+    "tier": "PREMIUM",
+    "tc_in": 0.0,
+    "tc_out": 45.5,
+    "scene_description": "Diwali celebration montage, vibrant cuts between diyas being lit, fireworks over cityscape, family puja moments, rangoli close-ups, colour-graded warm tones",
+    "has_speech": false,
+    "transcript": null,
+    "face_count": 0,
+    "motion_level": "high",
+    "technical_quality": "sharp",
+    "audio_event_tags": ["music", "fireworks", "puja_bells", "crowd_cheer"],
+    "shot_type": "MIXED",
+    "camera_movement": "MIXED",
+    "b_roll_suitable": true,
+    "cut_worthy": true,
+    "candidate_in_ts": 0.0,
+    "candidate_out_ts": 45.5
+  },
+  "annotator": "sagar1teotia@gmail.com",
+  "annotated_at": "2026-07-22T00:00:00Z",
+  "annotation_version": "1.0.0"
+}

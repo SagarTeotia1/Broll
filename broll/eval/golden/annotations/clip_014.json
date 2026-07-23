@@ -1,0 +1,31 @@
+{
+  "clip_id": "clip_014",
+  "gcs_proxy_uri": "gs://broll-golden/clips/clip_014_proxy.mp4",
+  "gcs_wav_uri": "gs://broll-golden/clips/clip_014.wav",
+  "duration_seconds": 55.0,
+  "language": "hi-en",
+  "footage_type": "news",
+  "ground_truth": {
+    "chunk_type": "AROLL",
+    "tier": "PREMIUM",
+    "tc_in": 0.0,
+    "tc_out": 55.0,
+    "scene_description": "News anchor presenter in broadcast studio, addressing camera directly with teleprompter, branded news desk, digital backdrop showing breaking news graphics",
+    "has_speech": true,
+    "transcript": "Namaskar, main hoon Priya Sharma. Aaj ki sabse badi khabar — the government has announced a major policy shift in digital education funding. Hum aapko poori story detail mein batayenge.",
+    "face_count": 1,
+    "motion_level": "low",
+    "technical_quality": "sharp",
+    "audio_event_tags": ["speech", "news_jingle"],
+    "shot_type": "MEDIUM_CLOSE_UP",
+    "camera_movement": "STATIC",
+    "b_roll_suitable": false,
+    "cut_worthy": true,
+    "candidate_in_ts": 1.0,
+    "candidate_out_ts": 54.0,
+    "word_timestamps_available": true
+  },
+  "annotator": "sagar1teotia@gmail.com",
+  "annotated_at": "2026-07-22T00:00:00Z",
+  "annotation_version": "1.0.0"
+}

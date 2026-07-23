@@ -1,0 +1,33 @@
+{
+  "clip_id": "clip_024",
+  "gcs_proxy_uri": "gs://broll-golden/clips/clip_024_proxy.mp4",
+  "gcs_wav_uri": "gs://broll-golden/clips/clip_024.wav",
+  "duration_seconds": 11.0,
+  "language": "hi",
+  "footage_type": "street",
+  "is_edge_case": true,
+  "edge_case_type": "motion_blur",
+  "edge_case_notes": "Severe camera shake and motion blur throughout. Tests REJECT tier assignment for technically unusable footage.",
+  "ground_truth": {
+    "chunk_type": "BROLL",
+    "tier": "REJECT",
+    "tc_in": 0.0,
+    "tc_out": 11.0,
+    "scene_description": "Handheld street shot with severe motion blur, camera operator stumbling, subject unidentifiable due to shake — footage technically unusable",
+    "has_speech": false,
+    "transcript": null,
+    "face_count": 0,
+    "motion_level": "high",
+    "technical_quality": "blurry",
+    "audio_event_tags": ["handling_noise", "wind"],
+    "shot_type": "UNKNOWN",
+    "camera_movement": "HANDHELD",
+    "b_roll_suitable": false,
+    "cut_worthy": false,
+    "candidate_in_ts": null,
+    "candidate_out_ts": null
+  },
+  "annotator": "sagar1teotia@gmail.com",
+  "annotated_at": "2026-07-22T00:00:00Z",
+  "annotation_version": "1.0.0"
+}

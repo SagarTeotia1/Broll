@@ -1,0 +1,30 @@
+{
+  "clip_id": "clip_012",
+  "gcs_proxy_uri": "gs://broll-golden/clips/clip_012_proxy.mp4",
+  "gcs_wav_uri": "gs://broll-golden/clips/clip_012.wav",
+  "duration_seconds": 30.0,
+  "language": "en",
+  "footage_type": "product",
+  "ground_truth": {
+    "chunk_type": "MONTAGE",
+    "tier": "STANDARD",
+    "tc_in": 0.0,
+    "tc_out": 30.0,
+    "scene_description": "Product showcase montage with clean cuts between app interface screens, feature highlights, and lifestyle usage shots on white studio background",
+    "has_speech": false,
+    "transcript": null,
+    "face_count": 0,
+    "motion_level": "medium",
+    "technical_quality": "sharp",
+    "audio_event_tags": ["music", "ui_sound_effects"],
+    "shot_type": "MIXED",
+    "camera_movement": "MIXED",
+    "b_roll_suitable": true,
+    "cut_worthy": true,
+    "candidate_in_ts": 0.0,
+    "candidate_out_ts": 30.0
+  },
+  "annotator": "sagar1teotia@gmail.com",
+  "annotated_at": "2026-07-22T00:00:00Z",
+  "annotation_version": "1.0.0"
+}

@@ -1,0 +1,31 @@
+{
+  "clip_id": "clip_017",
+  "gcs_proxy_uri": "gs://broll-golden/clips/clip_017_proxy.mp4",
+  "gcs_wav_uri": "gs://broll-golden/clips/clip_017.wav",
+  "duration_seconds": 5.0,
+  "language": "en",
+  "footage_type": "title_card",
+  "ground_truth": {
+    "chunk_type": "TITLE_CARD",
+    "tier": "STANDARD",
+    "tc_in": 0.0,
+    "tc_out": 5.0,
+    "scene_description": "Animated lower third graphic, white text on semi-transparent dark bar sliding in from left with motion blur, name and title text appear sequentially",
+    "has_speech": false,
+    "transcript": null,
+    "face_count": 0,
+    "motion_level": "medium",
+    "technical_quality": "sharp",
+    "audio_event_tags": ["music"],
+    "shot_type": "GRAPHIC",
+    "camera_movement": "NONE",
+    "b_roll_suitable": false,
+    "cut_worthy": true,
+    "on_screen_text": ["Dr. Rajesh Kumar", "Head of Curriculum Design"],
+    "candidate_in_ts": 0.0,
+    "candidate_out_ts": 5.0
+  },
+  "annotator": "sagar1teotia@gmail.com",
+  "annotated_at": "2026-07-22T00:00:00Z",
+  "annotation_version": "1.0.0"
+}
